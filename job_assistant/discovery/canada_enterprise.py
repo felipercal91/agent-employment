@@ -197,6 +197,28 @@ def _linkedin_get(client: httpx.Client, url: str, delay: float = 0.65) -> httpx.
     return r
 
 
+def queries_for_roles(
+    roles: list[Any] | None,
+    default_queries: tuple[str, ...] = CANADA_LINKEDIN_QUERIES,
+    max_queries: int = 12,
+) -> tuple[str, ...]:
+    """Return role search queries: uses `default_queries` for the Java profile, or derives queries from `roles.toml` for any other career profile."""
+    if not roles:
+        return default_queries
+    is_java = any("java" in getattr(r, "id", "").lower() or "java" in getattr(r, "name", "").lower() for r in roles)
+    if is_java:
+        return default_queries
+    derived: list[str] = []
+    for r in roles:
+        hl = getattr(r, "headline", "")
+        if hl and hl not in derived:
+            derived.append(hl)
+        for kw in getattr(r, "title_keywords", [])[:3]:
+            if kw and kw not in derived:
+                derived.append(kw)
+    return tuple(derived[:max_queries]) if derived else default_queries
+
+
 def fetch_linkedin_toronto_gta(
     client: httpx.Client | None = None,
     queries: tuple[str, ...] = CANADA_LINKEDIN_QUERIES,

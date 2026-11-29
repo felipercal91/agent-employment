@@ -847,3 +847,47 @@ def test_headline_verifier_core_stack_cap_55_and_location_eligibility() -> None:
     assert not eligible_remote(
         Posting("linkedin", "CACI International Inc", "Senior Java Developer", "Arlington, VA (Remote)", "https://www.linkedin.com/jobs/view/5", "Minimum Clearance Required to Start: Secret. Must have Secret Clearance to be considered.")
     ).eligible
+
+
+def test_non_java_profile_independence(tmp_path: Path) -> None:
+    """Ensure the program works cleanly for a completely different career profile (e.g. Compliance / Risk)."""
+    from job_assistant.agents.resume_writer import build_messages, is_java_profile, normalize_headline
+    from job_assistant.cv.master import load_master
+    from job_assistant.cv.roles import load_roles
+    from job_assistant.discovery import canada_enterprise
+    from job_assistant.profile.candidate import load_candidate_profile
+    from job_assistant.scoring.fit import score_role_fit
+
+    comp_examples = Path(__file__).resolve().parent.parent / "examples" / "compliance"
+    for src, dst in (
+        ("cv_master.example.toml", "cv_master.toml"),
+        ("profile.example.toml", "profile.toml"),
+        ("roles.example.toml", "roles.toml"),
+    ):
+        (tmp_path / dst).write_bytes((comp_examples / src).read_bytes())
+
+    master = load_master(tmp_path, allow_example=True)
+    profile = load_candidate_profile(tmp_path, allow_example=True)
+    roles = load_roles(tmp_path)
+
+    assert not is_java_profile(master)
+    assert normalize_headline("Compliance Analyst (H/F) - FinCrime Team", "en", master=master) == "Compliance Analyst"
+    assert normalize_headline("AML Analyst Senior", "en", master=master) == "Senior AML Analyst"
+    assert normalize_headline("Senior Risk & Compliance Officer", "en", master=master) == "Senior Risk & Compliance Officer"
+
+    sys_msg, _ = build_messages("We need a Compliance Analyst with AML, KYC, and FINTRAC experience.", master, "en")
+    assert "compliance professionals" in sys_msg.content
+    assert "13+ years in insurance and financial technology" not in sys_msg.content
+    assert "Spring Boot" not in sys_msg.content
+
+    queries = canada_enterprise.queries_for_roles(roles)
+    assert "Compliance Analyst" in queries
+    assert "Java Developer" not in queries
+
+    fit = score_role_fit(
+        "Senior Compliance Analyst - AML & KYC",
+        "AML, KYC, enhanced due diligence, transaction monitoring, FINTRAC reporting, internal controls, 5 years experience.",
+        profile,
+    )
+    assert fit.score >= 75
+

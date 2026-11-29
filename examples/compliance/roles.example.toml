@@ -1,0 +1,35 @@
+# Example target roles for a Compliance / AML / Risk professional (`python -m job_assistant masters`
+# and `python -m job_assistant search` / `postular`). Copy to `data/roles.toml` and customize for your profile.
+
+[[roles]]
+id = "compliance-aml"
+name = "Compliance & AML Analyst"
+file_name = "Compliance-AML-Analyst"
+headline = "Compliance Analyst"
+title_keywords = [
+    "Compliance Analyst", "Senior Compliance Analyst", "AML Analyst", "KYC Analyst",
+    "AML/KYC Analyst", "Financial Crime Analyst", "Sanctions Analyst",
+    "Compliance Specialist", "Compliance Officer", "Regulatory Compliance Analyst",
+    "Analyste en conformité", "Analista de Cumplimiento"
+]
+ats_keywords = ["AML", "KYC", "Customer due diligence", "Enhanced due diligence", "Transaction monitoring", "Sanctions screening", "FINTRAC", "Regulatory reporting", "Policies and procedures"]
+verify_terms = ["CAMS", "CFE"]
+focus = "AML/KYC compliance, enhanced due diligence, transaction monitoring investigations, suspicious transaction reporting (FINTRAC), and policy updates."
+must_include = []
+exclude_jobs = []
+
+[[roles]]
+id = "risk-controls"
+name = "Operational Risk & Internal Controls Analyst"
+file_name = "Risk-Internal-Controls-Analyst"
+headline = "Risk & Compliance Analyst"
+title_keywords = [
+    "Risk Analyst", "Operational Risk Analyst", "Risk & Compliance Analyst",
+    "Internal Controls Analyst", "Governance Risk and Compliance", "GRC Analyst",
+    "Audit & Compliance Analyst", "Third-Party Risk Analyst"
+]
+ats_keywords = ["Risk assessment", "Internal controls", "Operational risk", "Policies and procedures", "Regulatory change management", "Audit", "Complaints handling"]
+verify_terms = ["CRCM", "FRM", "CISA"]
+focus = "Testing internal controls, operational risk assessments, regulatory change tracking, audit committee reporting, and complaints resolution."
+must_include = []
+exclude_jobs = []

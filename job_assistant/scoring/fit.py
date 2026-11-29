@@ -318,6 +318,9 @@ def score_role_fit(title: str, text: str, profile: CandidateProfile, company: st
     """
     blob = f"{title}\n{company}\n{text or ''}"
     base = score_fit(blob, profile)
+    prof_text = " ".join(profile.skills).lower()
+    is_java_prof = "java" in prof_text or "java" in (profile.title or "").lower()
+
     # When a posting mentions no technical keywords at all, start at 55 instead of 100 so generic
     # non-technical postings don't get an automatic 100%.
     raw_score = 55 if not base.found else base.score
@@ -328,39 +331,50 @@ def score_role_fit(title: str, text: str, profile: CandidateProfile, company: st
             penalty += pts
 
     boost = 0
-    if _BOOST_JAVA_SPRING_RE.search(blob):
-        boost += 18
-    elif _BOOST_JAVA_RE.search(blob):
-        boost += 12
+    if is_java_prof:
+        if _BOOST_JAVA_SPRING_RE.search(blob):
+            boost += 18
+        elif _BOOST_JAVA_RE.search(blob):
+            boost += 12
 
-    if _BOOST_ORACLE_SQL_RE.search(blob):
-        boost += 12
+        if _BOOST_ORACLE_SQL_RE.search(blob):
+            boost += 12
 
-    if _BOOST_APP_SUPPORT_RE.search(blob):
-        boost += 14
+        if _BOOST_APP_SUPPORT_RE.search(blob):
+            boost += 14
 
-    if _BOOST_BSA_BA_RE.search(blob):
-        boost += 12
+        if _BOOST_BSA_BA_RE.search(blob):
+            boost += 12
+            if _BOOST_INSURANCE_FINANCE_DOMAIN_RE.search(blob):
+                boost += 10
+        elif _BOOST_INSURANCE_FINANCE_DOMAIN_RE.search(blob):
+            boost += 8
+
+        if _BOOST_DATA_BI_RE.search(blob):
+            boost += 12
+
+        if _BOOST_IMPLEMENTATION_INSURANCE_RE.search(title or "") and _BOOST_INSURANCE_FINANCE_DOMAIN_RE.search(blob):
+            boost += 15
+    else:
+        # Generic profile boost: reward postings whose title or domain matches the candidate's target title & skills
+        title_low = (title or "").lower()
+        target_tokens = [
+            w for w in re.findall(r"[a-zA-ZÀ-ÿ]{3,}", (profile.title or "").lower())
+            if w not in {"senior", "junior", "lead", "the", "and", "for", "with"}
+        ]
+        if target_tokens and any(tok in title_low for tok in target_tokens):
+            boost += 15
         if _BOOST_INSURANCE_FINANCE_DOMAIN_RE.search(blob):
-            boost += 10
-    elif _BOOST_INSURANCE_FINANCE_DOMAIN_RE.search(blob):
-        boost += 8
-
-    if _BOOST_DATA_BI_RE.search(blob):
-        boost += 12
-
-    if _BOOST_IMPLEMENTATION_INSURANCE_RE.search(title or "") and _BOOST_INSURANCE_FINANCE_DOMAIN_RE.search(blob):
-        boost += 15
+            boost += 8
 
     final_score = max(0, min(100, raw_score + boost - penalty))
 
     # Cap fit at 55 if the posting's required core stack is not in the candidate's facts
-    prof_text = " ".join(profile.skills).lower()
     has_unsupported_core = False
     m_title = _UNSUPPORTED_CORE_STACK_TITLE_RE.search(title or "")
     if m_title and m_title.group(0).lower() not in prof_text:
         has_unsupported_core = True
-    else:
+    elif is_java_prof:
         m_body = _UNSUPPORTED_CORE_STACK_BODY_RE.search(text or "")
         if m_body and m_body.group(0).lower() not in prof_text:
             has_unsupported_core = True

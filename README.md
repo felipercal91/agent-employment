@@ -61,13 +61,12 @@ Edit each file with your own details:
 - **`data/remote_global.toml`**: Watchlists and search queries for USA remote, LATAM nearshore (Mexico, Colombia, Argentina), Global remote boards, and Spain remote.
 - **`data/roles.toml`**: Your target role families (`title_keywords`, `ats_keywords`, `verify_terms`, and tailoring focus).
 
-### 4. Customize code-level filters (important if your career/stack differs)
+### 4. Profile-independent by design (works for any career or field)
 
-Before running your first search on a different career profile, review these files (or ask your AI coding assistant to adapt them to your profession):
-- **`job_assistant/discovery/unified_search.py`**: Update `ACTIVE_INTERVIEWS_EXCLUDE`, `ACTIVE_INTERVIEW_PATTERNS`, `PREVIOUSLY_REJECTED_PATTERNS`, `EXCLUDED_CORE_STACK_REGEX`, and `SALARY_FLOOR_CAD` to match your own target stack and active interviews.
-- **`job_assistant/discovery/canada_enterprise.py`**: Update `CANADA_LINKEDIN_QUERIES` and `CANADA_ENTERPRISE_COMPANIES` for the roles and companies you target.
-- **`job_assistant/scoring/fit.py`**: Update `_UNSUPPORTED_CORE_STACK_TITLE_RE` so roles requiring technologies outside your background are capped below the threshold.
-- **`job_assistant/agents/resume_writer.py`**: Update `normalize_headline()` and the system prompt constraints so headline mapping and summary rules match your target titles and years of experience.
+The system automatically adapts to your profession based on `data/cv_master.toml`, `data/profile.toml`, and `data/roles.toml`:
+- **Non-engineering / non-Java fields (Compliance, Risk, Finance, Marketing, HR, Operations, etc.)**:
+  - In `data/cv_master.toml`, set `[meta] field = "your profession"` (e.g. `"compliance professionals"`) and `protect_engineer_title = false` (see `examples/compliance/` for a complete starter template, or run `python -m job_assistant setup --template compliance`).
+  - Search queries, role matching, fit scoring, and headline normalization automatically use your `data/roles.toml` and `data/profile.toml` without applying Java-specific filters.
 
 ### 5. Verify installation
 

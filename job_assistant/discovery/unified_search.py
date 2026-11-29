@@ -423,8 +423,11 @@ def run_unified_search(
         canada_postings.extend(ir_postings)
         result.errors.extend(ir_errors)
 
+    is_java_prof = "java" in " ".join(profile.skills).lower() or "java" in (profile.title or "").lower()
+
     if include_linkedin_toronto:
-        li_postings, li_errors = canada_enterprise.fetch_linkedin_toronto_gta()
+        li_queries = canada_enterprise.queries_for_roles(roles)
+        li_postings, li_errors = canada_enterprise.fetch_linkedin_toronto_gta(queries=li_queries)
         canada_postings.extend(li_postings)
         result.errors.extend(li_errors)
 
@@ -448,7 +451,7 @@ def run_unified_search(
         norm_comp = normalize_company(p.company or "")
         blob = f"{p.title}\n{p.text or ''}"
 
-        if is_excluded_company(p.company or ""):
+        if is_java_prof and is_excluded_company(p.company or ""):
             result.record_filtered("active_interview_company")
             continue
 
@@ -464,7 +467,7 @@ def run_unified_search(
             result.record_filtered("senior_title_excluded", sample_title=p.title)
             continue
 
-        if EXCLUDED_CORE_STACK_REGEX.search(p.title) and not re.search(r"\bjava\b", p.title, re.IGNORECASE):
+        if is_java_prof and EXCLUDED_CORE_STACK_REGEX.search(p.title) and not re.search(r"\bjava\b", p.title, re.IGNORECASE):
             result.record_filtered("excluded_core_stack")
             continue
 
@@ -501,9 +504,9 @@ def run_unified_search(
             result.record_filtered("no_role_match")
             continue
 
-        # Compute deterministic role-adjusted fit score and drop below 70% BEFORE ranking/capping
+        # Compute deterministic role-adjusted fit score and drop below threshold BEFORE ranking/capping
         fit = score_role_fit(p.title, p.text, profile, company=p.company)
-        canada_min_fit = max(config.min_fit, CANADA_MIN_FIT)
+        canada_min_fit = max(config.min_fit, CANADA_MIN_FIT) if is_java_prof else config.min_fit
         if fit.score < canada_min_fit:
             result.record_filtered("below_min_fit")
             continue

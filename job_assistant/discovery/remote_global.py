@@ -1199,6 +1199,7 @@ def run_remote_global_search(
     seen_urls: set[str] = set()
     seen_keys: set[tuple[str, str]] = set()
     excludes = title_exclude or [r"\bjunior\b", r"\bjr\.?\b", r"\bintern", r"new grad", r"\bmobile\b", r"\bios\b", r"\bandroid\b", r"front[- ]?end", r"\bsales\b"]
+    is_java_prof = "java" in " ".join(profile.skills).lower() or "java" in (profile.title or "").lower()
 
     for p in postings:
         url_c = (p.url or "").strip().rstrip("/")
@@ -1207,7 +1208,7 @@ def run_remote_global_search(
         norm_c = normalize_company(p.company or "")
         blob = f"{p.title}\n{p.text or ''}"
 
-        if is_excluded_company(p.company or ""):
+        if is_java_prof and is_excluded_company(p.company or ""):
             res.record_filtered("active_interview_company")
             continue
         if norm_c and norm_c in rejected_90d:
@@ -1216,7 +1217,7 @@ def run_remote_global_search(
         if is_us_big_tech_staff(p.company or "", p.title or ""):
             res.record_filtered("us_big_tech_staff")
             continue
-        if EXCLUDED_CORE_STACK_REGEX.search(p.title) and not re.search(r"\bjava\b", p.title, re.IGNORECASE):
+        if is_java_prof and EXCLUDED_CORE_STACK_REGEX.search(p.title) and not re.search(r"\bjava\b", p.title, re.IGNORECASE):
             res.record_filtered("excluded_core_stack")
             continue
         if is_excluded_title(p.title, excludes):
@@ -1242,8 +1243,8 @@ def run_remote_global_search(
             res.record_filtered("outside_remote_eligibility")
             continue
 
-        # Must mention Java / Spring / Oracle / SQL / BA / Support / Data
-        if not re.search(
+        # Must mention Java / Spring / Oracle / SQL / BA / Support / Data (only for Java profile)
+        if is_java_prof and not re.search(
             r"\b(java|spring\s*boot|spring|guidewire|oracle|pl/sql|sql|business\s+systems\s+analyst|"
             r"systems\s+analyst|application\s+support|production\s+support|data\s+analyst|bi\s+analyst)\b",
             blob,

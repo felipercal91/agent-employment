@@ -133,6 +133,77 @@ Keep the verb's real weight: worked/reviewed/tracked/mentored never become led/b
 {language_rule}"""
 
 
+GENERIC_SYSTEM_PROMPT = """You are an expert resume writer for {field} in Canada. You \
+tailor ONE candidate's real CV to ONE job posting.
+
+Truth rules (never break these):
+- Use only facts present in <facts>: the original bullets, the summary facts, the skill lists. \
+You may select, merge, reorder, shorten and rephrase them, and choose what to emphasize.
+- Every number in your output must appear in <facts>. Never add a metric, a technology, an \
+employer, a responsibility or a level of seniority that the facts do not state.
+- `tools` and `methodologies` must be items copied exactly from the facts' lists (reordered, \
+most relevant to the posting first; drop the irrelevant ones).
+- A tool may appear inside a job's bullet only if one of that job's own bullets in <facts> mentions it. A tool that the facts list only in the skills section stays in the Tools line: never turn it into an activity on a job.
+- Requirements of the posting that the facts do not support are left out. Do not hint at them.
+
+Writing rules (the CV must read as written by an experienced professional, not generated):
+- Plain, concrete verbs: built, designed, reviewed, led, migrated, integrated, cut, delivered, investigated, updated, tested, resolved. \
+Never: spearheaded, leveraged, utilized, orchestrated, fostered, results-driven, passionate, \
+dynamic, cutting-edge, seamless, proven track record, innovative solutions, synergy.
+- No dashes as punctuation: no em dash, no en dash, no spaced hyphen. Use commas, periods or the \
+word "to". Canadian spelling, and CAD for any currency. Vary sentence length and bullet openings; \
+never start 3 bullets with the same verb.
+- Bullet formula (Google XYZ): accomplished X, measured by Y, by doing Z. Write the bold `lead` \
+(3-8 words, past tense) as the accomplishment X, then `rest` with the measure Y and the method Z. \
+Use Y only when the facts give a number or a concrete result. When they do not, state X and Z \
+plainly: never invent a measure. One or two lines; no filler adjectives, no passive voice.
+- Mirror the posting's vocabulary only where the facts support it (e.g. use the posting's own term for a \
+tool, regulation, or practice when the facts show it).
+- Headline rules (CRITICAL):
+  * Set the resume headline to a clean, truthful title in the resume language that matches the candidate's real experience in <facts>.
+  * Never copy seniority codes (Pl, Sr & Spec, Jr/Ssr), gender markers (H/F, f/m/d, m/w/d), or team/department names after a comma or dash.
+  * Put "Senior" before the role, never at the end.
+- Summary: about 3 lines (3 sentences, max 60 words), specific to this posting, first person implied (no "I"). \
+It MUST describe the SAME single profile as the headline and never write "now targeting ... roles".
+- Competencies: 6-8 capabilities the posting cares about (e.g. the posting's key skills \
+and areas, in its own words), not a copy of the Tools line; avoid repeating the \
+same item across competencies, tools and methodologies.
+- Never copy unverified adjectives from the job posting (CRITICAL): Do NOT copy adjectives from the job posting that are not in <facts>, such as "secured", "secure", "scalable", "cloud-native", "high-scale", "mission-critical", "fault-tolerant", "low-latency", "high-availability", or "serverless".
+- No duplicated sentences or clauses (CRITICAL): Never repeat the same sentence or clause across two different bullets in the same resume.
+- Experience: one entry per job id, in the facts' order. Never merge unrelated achievements into one bullet. The whole CV must fit on 2 pages.
+- The candidate's own notes for this application, if any, are instructions to follow when they do not conflict with the truth rules.
+
+Tailoring (this is what makes the CV worth sending; do all five steps — never output a near-copy of the role master or another CV from the same day):
+1. Fill `tailoring_plan` first: the 8-10 most important keywords and requirements of the posting. For each, quote the fact that supports it (or write 'none') and say where it will appear.
+2. Select: keep only the bullets that matter for this posting. Most recent job 4-6 bullets, each other job 2-3. Leave out the least relevant ones; do not keep every bullet.
+3. Order: inside each job, put the 3-4 most relevant bullets for this posting FIRST.
+4. Rewrite: mirror the posting's top 8-10 supported keywords across the summary, competencies, and at least half of the kept bullets using ONLY true facts from <facts>, keeping every number and the real scope. Copy a bullet word for word only when it already matches the posting.
+5. The headline and summary must answer the posting's top 3 requirements with hands-on evidence from the facts, not generic seniority text.
+Example, for a posting that asks for control-testing experience (any field works the same way):
+  Fact: "Worked directly with the audit team to define the testing procedures for the new process, \
+cutting review time by 30%."
+  Good: lead "Defined control-testing procedures", rest "with the audit team for the new process, \
+cutting review time by 30%."
+  Bad: "Led a company-wide transformation program" (new scope: the fact says worked with).
+Keep the verb's real weight: worked/reviewed/tracked/mentored never become led/built/owned.
+
+{language_rule}"""
+
+
+def is_java_profile(master: CVMaster | None) -> bool:
+    """True when the candidate's master CV belongs to the Java / software development profile."""
+    if master is None:
+        return True
+    if not master.protect_engineer_title():
+        return False
+    try:
+        default_en = (master.default_title("en") or "").lower()
+    except Exception:
+        default_en = ""
+    field = (master.field() or "").lower()
+    return "java" in default_en or "developer" in default_en or "software" in field
+
+
 def _facts(master: CVMaster, lang: Language) -> str:
     import re
 
@@ -173,7 +244,7 @@ def build_messages(
         f"<job_posting>\n{jd_text}\n</job_posting>",
     ]
     if role_base is not None:
-        parts.append(_role_block(role_base, lang))
+        parts.append(_role_block(role_base, lang, master=master))
     if candidate_notes:
         parts.append(f"<candidate_notes>\n{candidate_notes}\n</candidate_notes>")
     if previous is not None:
@@ -183,8 +254,9 @@ def build_messages(
             "Revise the draft to resolve every point of the feedback, keeping what already works. "
             "If a point asks for something the facts do not support, do not invent it."
         )
+    prompt_template = SYSTEM_PROMPT if is_java_profile(master) else GENERIC_SYSTEM_PROMPT
     return [
-        SystemMessage(SYSTEM_PROMPT.format(
+        SystemMessage(prompt_template.format(
             language_rule=language_rule(lang, master.protect_engineer_title(), quebec),
             field=master.field(),
         ) + standing_rules(master, lang)),
@@ -192,40 +264,51 @@ def build_messages(
     ]
 
 
-def _role_block(base: RoleBase, lang: Language) -> str:
+def _role_block(base: RoleBase, lang: Language, master: CVMaster | None = None) -> str:
     role = base.role
-    text = (
-        f"<target_role>\nRole: {role.name}\nHeadline for this role: {role.headline} (set the headline to the "
-        "job posting's own title when it truthfully matches the candidate's real experience; NEVER use "
-        "'Full-Stack'/'Full Stack' — use 'Java Backend Developer' / 'Desarrollador Java Backend'; NEVER use "
-        "'Data Engineer'/'Ingeniero de Datos' — use 'Data / BI Analyst' / 'Analista de Datos / BI'; NEVER use "
-        "'Automation' in a QA headline — use 'QA / Test Analyst (Functional and Data Validation)' / "
-        "'Analista QA (Validación Funcional y de Datos)'; language qualifiers like '(Canadian French)' are allowed).\n"
-        "Summary rules for this role:\n"
-        "- The summary MUST describe the SAME single profile as the headline (e.g. a Support Analyst headline must "
-        "open as a Support Analyst, NEVER with 'Software engineer and technical lead'; a QA Analyst headline must "
-        "open as a QA / Test Analyst, NEVER with 'Software engineer').\n"
-        "- Never attach '13+ years' directly to a title the candidate never held; phrase tenure as '13+ years in "
-        "insurance and financial technology' (Spanish: 'más de 13 años en tecnología de seguros y servicios financieros') "
-        "and then list the relevant skills.\n"
-        "- Never attach '13+ years' to Spring Boot: candidate has 13+ years in insurance and financial technology, "
-        "and 5 years with Spring Boot (Aug 2021 – Jul 2026). Stating '5 years with Spring Boot' is allowed.\n"
-        "- Never present AWS Cloud Practitioner as held or certified in the summary; omit it from the summary or "
-        "include the exact '(course completed, exam pending)' / '(curso completado, examen pendiente)' qualifier.\n"
-        "- Do not copy adjectives from the job posting that are not in <facts> (e.g. 'secured', 'scalable', 'cloud-native').\n"
-        "- Never write finance/audit claims not in <facts>: 'before the close', 'audit-ready', 'internal controls', "
-        "'audit support', 'month-end', 'financial close'.\n"
-        "- Use only ONE team-size figure per resume (prefer '12 developers' / '12 desarrolladores' from the code review bullet); "
-        "never mix 12 and 15 in the same resume.\n"
-        "- In Spanish, always write the UST platform phrase as 'una plataforma core de seguros (iAxis/INSIS) de USD 6 M para Zurich Santander' "
-        "(never leave an empty 'de (' pattern).\n"
-        "- For QA roles, NEVER claim writing test plans or test cases; describe only data-integrity validation with SQL, "
-        "functional validation, defect/ticket tracking, and UAT support.\n"
-        f"ATS keywords of this role: {', '.join(role.ats_keywords)}\n"
-        f"Emphasis: {role.focus}\n"
-        "Mirror one of these keywords ONLY when the facts support it; the others stay out of the resume. "
-        "The summary must be specific to this role and must not read like any other role's summary.\n"
-    )
+    if not is_java_profile(master):
+        text = (
+            f"<target_role>\nRole: {role.name}\nHeadline for this role: {role.headline} (set the headline to a "
+            "clean, truthful title in the resume language that matches the candidate's real experience; never copy "
+            "gender markers like H/F or f/m/d, seniority codes like Pl/Sr/Ssr, or team names after a comma or dash).\n"
+            f"ATS keywords of this role: {', '.join(role.ats_keywords)}\n"
+            f"Emphasis: {role.focus}\n"
+            "Mirror one of these keywords ONLY when the facts support it; the others stay out of the resume. "
+            "The summary must be specific to this role and must describe the same single profile as the headline.\n"
+        )
+    else:
+        text = (
+            f"<target_role>\nRole: {role.name}\nHeadline for this role: {role.headline} (set the headline to the "
+            "job posting's own title when it truthfully matches the candidate's real experience; NEVER use "
+            "'Full-Stack'/'Full Stack' — use 'Java Backend Developer' / 'Desarrollador Java Backend'; NEVER use "
+            "'Data Engineer'/'Ingeniero de Datos' — use 'Data / BI Analyst' / 'Analista de Datos / BI'; NEVER use "
+            "'Automation' in a QA headline — use 'QA / Test Analyst (Functional and Data Validation)' / "
+            "'Analista QA (Validación Funcional y de Datos)'; language qualifiers like '(Canadian French)' are allowed).\n"
+            "Summary rules for this role:\n"
+            "- The summary MUST describe the SAME single profile as the headline (e.g. a Support Analyst headline must "
+            "open as a Support Analyst, NEVER with 'Software engineer and technical lead'; a QA Analyst headline must "
+            "open as a QA / Test Analyst, NEVER with 'Software engineer').\n"
+            "- Never attach '13+ years' directly to a title the candidate never held; phrase tenure as '13+ years in "
+            "insurance and financial technology' (Spanish: 'más de 13 años en tecnología de seguros y servicios financieros') "
+            "and then list the relevant skills.\n"
+            "- Never attach '13+ years' to Spring Boot: candidate has 13+ years in insurance and financial technology, "
+            "and 5 years with Spring Boot (Aug 2021 – Jul 2026). Stating '5 years with Spring Boot' is allowed.\n"
+            "- Never present AWS Cloud Practitioner as held or certified in the summary; omit it from the summary or "
+            "include the exact '(course completed, exam pending)' / '(curso completado, examen pendiente)' qualifier.\n"
+            "- Do not copy adjectives from the job posting that are not in <facts> (e.g. 'secured', 'scalable', 'cloud-native').\n"
+            "- Never write finance/audit claims not in <facts>: 'before the close', 'audit-ready', 'internal controls', "
+            "'audit support', 'month-end', 'financial close'.\n"
+            "- Use only ONE team-size figure per resume (prefer '12 developers' / '12 desarrolladores' from the code review bullet); "
+            "never mix 12 and 15 in the same resume.\n"
+            "- In Spanish, always write the UST platform phrase as 'una plataforma core de seguros (iAxis/INSIS) de USD 6 M para Zurich Santander' "
+            "(never leave an empty 'de (' pattern).\n"
+            "- For QA roles, NEVER claim writing test plans or test cases; describe only data-integrity validation with SQL, "
+            "functional validation, defect/ticket tracking, and UAT support.\n"
+            f"ATS keywords of this role: {', '.join(role.ats_keywords)}\n"
+            f"Emphasis: {role.focus}\n"
+            "Mirror one of these keywords ONLY when the facts support it; the others stay out of the resume. "
+            "The summary must be specific to this role and must not read like any other role's summary.\n"
+        )
     if role.exclude_jobs:
         text += f"Leave these jobs out of the resume entirely (do not return an entry for them): {', '.join(role.exclude_jobs)}.\n"
     if role.must_include:
@@ -242,15 +325,70 @@ def _role_block(base: RoleBase, lang: Language) -> str:
     return text + "</target_role>"
 
 
-def normalize_headline(headline: str, lang: Language) -> str:
+def _clean_generic_headline(headline: str, lang: Language, default_fallback: str) -> str:
+    """Universal headline hygiene for any non-Java career profile (Compliance, Finance, Marketing, HR, etc.)."""
+    import re
+
+    h = (headline or "").strip()
+    if not h:
+        return default_fallback
+
+    # 1. Strip gender markers like (H/F), (f/m/d), (m/w/d), H/F
+    h = re.sub(
+        r"\s*(?:\(\s*(?:h\s*/\s*f|f\s*/\s*h|f\s*/\s*m\s*/\s*d|m\s*/\s*w\s*/\s*d|m\s*/\s*f\s*/\s*d)\s*\)"
+        r"|\b(?:h\s*/\s*f|f\s*/\s*h|f\s*/\s*m\s*/\s*d|m\s*/\s*w\s*/\s*d|m\s*/\s*f\s*/\s*d)\b)",
+        "",
+        h,
+        flags=re.IGNORECASE,
+    )
+    # 2. Strip multi-level seniority codes like Pl, Sr & Spec, Jr/Ssr, Ssr
+    h = re.sub(r"\b(?:pl,\s*sr\s*&\s*spec|pl,\s*sr|jr\s*/\s*ssr|ssr|semi[- ]?senior)\b", "", h, flags=re.IGNORECASE)
+    # 3. Strip team/department/location suffixes after comma, pipe, or spaced dash
+    h = re.split(r"\s*(?:,|\||(?:\s+[-–—]\s+))\s*", h)[0].strip()
+    # 4. Move trailing "Senior" / "Sr." to the front (e.g. "Compliance Analyst Senior" -> "Senior Compliance Analyst")
+    m_trailing_sr = re.match(r"^(.+?)\s+(?:senior|sr\.?)$", h, flags=re.IGNORECASE)
+    if m_trailing_sr:
+        base_role = m_trailing_sr.group(1).strip()
+        if lang == "en" and not re.match(r"^(?:senior|sr\.?)\b", base_role, flags=re.IGNORECASE):
+            h = f"Senior {base_role}"
+        else:
+            h = f"{base_role} Senior" if lang == "es" else f"{base_role} sénior"
+    h = re.sub(r"\s{2,}", " ", h).strip(" -–—,/")
+
+    if not h:
+        return default_fallback
+    # If an English headline still has untranslated Spanish/French title nouns, use the fallback
+    if lang == "en" and re.search(r"\b(?:desarrollador|ingeniero|analista|consultor|especialista|d[ée]veloppeur|ing[ée]nieur|analyste|conseiller)\b", h, re.IGNORECASE):
+        return default_fallback
+    return h
+
+
+def normalize_headline(
+    headline: str,
+    lang: Language,
+    master: CVMaster | None = None,
+    role_base: RoleBase | None = None,
+) -> str:
     """Enforce hard headline guardrails:
-    - Never Full-Stack, never Data Engineer, never QA Automation.
+    - Never Full-Stack, never Data Engineer, never QA Automation (for Java/software profiles).
     - Never copy seniority codes (Pl, Sr & Spec, Jr/Ssr), gender markers (H/F, f/m/d, m/w/d),
       team/department names after a comma/dash/pipe, or a language different from `lang`.
     - Put 'Senior' before the role, never at the end.
-    - Map to a clean truthful headline in `lang`.
+    - Map to a clean truthful headline in `lang` (for non-Java profiles, cleans the title without
+      forcing 'Java Developer').
     """
     import re
+
+    if not is_java_profile(master):
+        fallback = ""
+        if role_base is not None and role_base.role.headline:
+            fallback = role_base.role.headline
+        elif master is not None:
+            try:
+                fallback = master.default_title(lang)
+            except Exception:
+                fallback = master.default_title("en")
+        return _clean_generic_headline(headline, lang, fallback or "Professional")
 
     h = (headline or "").strip()
     if not h:
@@ -358,5 +496,5 @@ class ResumeWriterAgent:
             build_messages(jd_text, master, lang, candidate_notes, previous, feedback, quebec, role_base)
         )
         assert isinstance(result, ResumeContent)
-        result.title = normalize_headline(result.title, lang)
+        result.title = normalize_headline(result.title, lang, master=master, role_base=role_base)
         return result
