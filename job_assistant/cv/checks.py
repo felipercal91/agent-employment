@@ -59,16 +59,25 @@ CLAIM_TERMS = {
     "en": ["banking", "bank", "fintech", "healthcare", "telecom", "retail", "e-commerce", "ecommerce",
            "lending", "mortgage", "payment", "secure", "secured", "security", "authentication",
            "authorization", "encryption", "compliance", "regulatory", "regulated", "cloud-native",
-           "serverless", "unit test", "test automation", "automated test", "on-call", "startup"],
+           "scalable", "high-scale", "mission-critical", "fault-tolerant", "low-latency", "high-availability",
+           "serverless", "unit test", "test automation", "automated test", "test plan", "test case",
+           "test strategy", "test strategies", "before the close", "audit-ready", "internal controls",
+           "audit support", "month-end", "financial close", "on-call", "startup"],
     "fr": ["bancaire", "banque", "fintech", "santé", "télécom", "commerce de détail", "commerce électronique",
            "prêt", "hypothécaire", "paiement", "sécurisé", "sécurité", "authentification",
            "chiffrement", "conformité", "réglementaire", "réglementé", "infonuagique natif",
-           "tests unitaires", "tests automatisés", "astreinte"],
+           "évolutif", "haute disponibilité", "faible latence",
+           "tests unitaires", "tests automatisés", "plan de test", "plans de test", "cas de test",
+           "avant la clôture", "contrôles internes", "soutien à l'audit", "fin de mois", "clôture financière",
+           "astreinte"],
     "es": ["bancari", "banco", "fintech", "salud", "telecomunicaciones", "retail", "comercio electrónico",
            "préstamo", "hipotecari", "pago", "seguridad", "autenticación", "autorización",
            "cifrado", "encriptación", "cumplimiento normativo", "regulatori", "regulado", "serverless",
-           "pruebas unitarias", "pruebas automatizadas", "automatización de pruebas", "turno de guardia",
-           "startup"],
+           "escalable", "alta disponibilidad", "baja latencia",
+           "pruebas unitarias", "pruebas automatizadas", "automatización de pruebas", "plan de prueba",
+           "planes de prueba", "caso de prueba", "casos de prueba", "estrategia de pruebas",
+           "antes del cierre", "listo para auditoría", "controles internos", "soporte de auditoría",
+           "cierre mensual", "cierre financiero", "turno de guardia", "startup"],
 }
 MIN_MATCH_RATIO = 0.30  # below this, no source bullet is similar enough to judge
 
@@ -95,8 +104,13 @@ def _numbers(text: str) -> set[str]:
 
 
 def unsupported_numbers(content: ResumeContent, source: str) -> list[str]:
-    """Figures in the CV that appear nowhere in the facts (invented metrics)."""
+    """Figures in the CV that appear nowhere in the facts (invented metrics).
+
+    Allows '5' when derived from the UST Global tenure (Aug 2021 – Jul 2026 = 5 years with Spring Boot).
+    """
     allowed = _numbers(source)
+    if "2021" in allowed and "2026" in allowed:
+        allowed.add("5")
     return sorted(_numbers(content.all_text()) - allowed, key=lambda n: float(n.replace(",", ".")))
 
 
@@ -142,9 +156,185 @@ def unsupported_claim_terms(content: ResumeContent, source: str, lang: Language)
 
 
 # A certification the candidate is still working toward must never be written as obtained.
-IN_PROGRESS = re.compile(r"in progress|in process|en cours|candidate|pursuing|studying|expected|currently", re.I)
+IN_PROGRESS = re.compile(
+    r"in progress|in process|en cours|en proceso|exam pending|examen pendiente|examen en attente|"
+    r"candidate|pursuing|studying|expected|currently",
+    re.I,
+)
+_AWS_CERTIFIED_RE = re.compile(
+    r"\b(?:certified\s+aws|aws\s+(?:cloud\s+practitioner\s+)?certified|certificad[oa]\s+(?:en\s+)?aws|"
+    r"aws\s+(?:cloud\s+practitioner\s+)?certificad[oa]|certifi[ée]e?\s+aws|aws\s+certifi[ée]e?)\b",
+    re.I,
+)
+_AWS_CP_RE = re.compile(r"aws\s+cloud\s+practitioner", re.I)
 CERTIFICATIONS = ("PMP", "CAMS", "CFE", "CRCM", "CIPP", "FRM", "CISA", "CISSP", "CPA", "CFA")
 _SEGMENT = re.compile(r"[.;•\n]")
+_REPEATED_PHRASE_CHECK_RE = re.compile(
+    r"\b([A-Za-zÀ-ÿ0-9]+(?:[ \t]+[A-Za-zÀ-ÿ0-9]+){1,5})[ \t]+\1\b",
+    re.IGNORECASE,
+)
+_EMPTY_DE_PAREN_RE = re.compile(r"\bde\s+\([^)]*\)", re.IGNORECASE)
+_TEAM_SIZE_RE = re.compile(
+    r"\b(?:(?:distributed\s+)?teams?\s+of\s+|equipos?(?:\s+distribuidos?)?\s+de\s+|équipes?(?:\s+distribuées?)?\s+de\s+)?"
+    r"(\d+(?:\s*(?:[-–]|to|a|à)\s*\d+)?)\s+"
+    r"(?:distributed\s+)?(?:developers?|engineers?|desarrolladores?|ingenieros?|développeurs?)"
+    r"(?:\s+(?:and|y|et)\s+(?:analysts?|analistas?|analystes?))?\b",
+    re.IGNORECASE,
+)
+_SPRING_BOOT_VER_RE = re.compile(
+    r"\bSpring\s+Boot\s*\((?:latest\s+versions?|últimas\s+versiones|ultimas\s+versiones|dernières\s+versions?)\)",
+    re.IGNORECASE,
+)
+SPANISH_ENGLISH_LEAKS: tuple[str, ...] = (
+    "validation",
+    "testing",
+    "reporting",
+    "troubleshooting",
+    "stakeholder",
+    "stakeholders",
+    "requirements",
+    "development",
+    "management",
+    "performance",
+    "deployment",
+    "environment",
+    "environments",
+    "database",
+    "databases",
+    "queries",
+    "query",
+    "implementation",
+    "integration",
+    "integrations",
+    "migration",
+    "migrations",
+    "quality",
+    "delivery",
+    "maintenance",
+    "monitoring",
+    "workflow",
+    "workflows",
+    "developer",
+    "developers",
+    "engineer",
+    "engineers",
+    "analyst",
+    "analysts",
+    "with",
+    "from",
+    "across",
+    "between",
+    "through",
+    "using",
+)
+
+
+def repeated_phrases(content: ResumeContent) -> list[str]:
+    """Detect consecutive repeated 2-to-6-word phrases (e.g. 'y servicios financieros y servicios financieros')."""
+    text = content.all_text()
+    return sorted({m.group(0) for m in _REPEATED_PHRASE_CHECK_RE.finditer(text)})
+
+
+def repeated_clauses(content: ResumeContent) -> list[str]:
+    """Detect any sentence or clause (6+ words) repeated across the summary or bullets of the same resume."""
+    blocks = [content.summary, *(b.text() for j in content.experience for b in j.bullets)]
+    seen: dict[str, str] = {}
+    duplicates: set[str] = set()
+    for block in blocks:
+        for raw_clause in re.split(r"[.;,\n]+", block):
+            cleaned = re.sub(r"\s+", " ", raw_clause).strip()
+            words = re.findall(r"[\wÀ-ÿ]+", cleaned.lower())
+            if len(words) < 6:
+                continue
+            key = " ".join(words)
+            if key in seen:
+                duplicates.add(seen[key])
+            else:
+                seen[key] = cleaned
+    return sorted(duplicates)
+
+
+def english_words_in_spanish(content: ResumeContent, lang: Language) -> list[str]:
+    """Detect common untranslated English words left inside a Spanish ('es') resume."""
+    if lang != "es":
+        return []
+    text = re.sub(r"AWS\s+Cloud\s+Practitioner", "", content.all_text(), flags=re.IGNORECASE)
+    found: list[str] = []
+    for word in SPANISH_ENGLISH_LEAKS:
+        if re.search(rf"(?<![\wÀ-ÿ]){re.escape(word)}(?![\wÀ-ÿ])", text, re.IGNORECASE):
+            found.append(word)
+    return sorted(set(found))
+
+
+def spring_boot_version_qualifier(content: ResumeContent) -> list[str]:
+    """Detect '(latest versions)' / '(últimas versiones)' / '(dernières versions)' after Spring Boot."""
+    return sorted({m.group(0) for m in _SPRING_BOOT_VER_RE.finditer(content.all_text())})
+
+
+_HEADLINE_SENIORITY_CODE_RE = re.compile(
+    r"\b(?:pl|ssr|semi[- ]?senior|jr|sr\.?)\b|\((?:[^)]*\b(?:pl|sr|jr|ssr|spec)\b[^)]*)\)",
+    re.IGNORECASE,
+)
+_HEADLINE_GENDER_MARKER_RE = re.compile(
+    r"\b(?:h/f|f/h|f/m/d|m/f/d|m/w/d|m/f/x)\b|\((?:h/f|f/m/d|m/w/d|m/f/x)\)",
+    re.IGNORECASE,
+)
+_HEADLINE_TRAILING_SENIOR_RE = re.compile(r"(?<!^)\b(?:senior)\s*$", re.IGNORECASE)
+_HEADLINE_FOREIGN_IN_EN_RE = re.compile(
+    r"\b(?:desarrollador(?:a|/a)?|ingeniero(?:a|/a)?|analista|consultor(?:a|/a)?|soporte|datos|sistemas|"
+    r"développeur|développeuse|confirmé|ingénieur|analyste|conseiller)\b",
+    re.IGNORECASE,
+)
+_HEADLINE_FOREIGN_IN_ES_RE = re.compile(
+    r"\b(?:developer|engineer|analyst|consultant|support|testing|customer|manager|specialist|software|"
+    r"business|systems|développeur|ingénieur)\b",
+    re.IGNORECASE,
+)
+
+
+def dirty_headline_patterns(content: ResumeContent, lang: Language) -> list[str]:
+    """Detect unnormalized headline patterns: seniority codes, gender markers, team/dept after comma/dash,
+    trailing 'Senior', or a language different from `lang`.
+    """
+    title = (content.title or "").strip()
+    if not title:
+        return ["empty headline"]
+    problems: list[str] = []
+    if _HEADLINE_SENIORITY_CODE_RE.search(title):
+        problems.append(f"seniority code in headline ('{title}')")
+    if _HEADLINE_GENDER_MARKER_RE.search(title):
+        problems.append(f"gender marker in headline ('{title}')")
+    if "," in title or "|" in title or re.search(r"\s+[-–—]\s+|[A-Za-z][-–—]\s+[A-Za-z]", title):
+        problems.append(f"team/department or delimiter in headline ('{title}')")
+    if _HEADLINE_TRAILING_SENIOR_RE.search(title):
+        problems.append(f"'Senior' at end of headline ('{title}')")
+    if lang == "en" and _HEADLINE_FOREIGN_IN_EN_RE.search(title):
+        problems.append(f"non-English headline in English resume ('{title}')")
+    elif lang == "es" and _HEADLINE_FOREIGN_IN_ES_RE.search(title):
+        problems.append(f"non-Spanish headline in Spanish resume ('{title}')")
+    return problems
+
+
+def empty_de_paren_patterns(content: ResumeContent) -> list[str]:
+    """Detect broken empty 'de (' patterns where a noun was dropped before a parenthetical (e.g. 'plataforma de (iAxis/INSIS)')."""
+    text = content.all_text()
+    return sorted({m.group(0) for m in _EMPTY_DE_PAREN_RE.finditer(text)})
+
+
+def inconsistent_team_sizes(content: ResumeContent) -> list[str]:
+    """Ensure only one team-size figure is used per resume (prefer '12 developers' / '12 desarrolladores'; never mix 12 and 15)."""
+    text = content.all_text()
+    matches = list(_TEAM_SIZE_RE.finditer(text))
+    if not matches:
+        return []
+    numbers = {re.sub(r"\s+", "", m.group(1).lower()) for m in matches}
+    phrases = sorted({m.group(0).strip() for m in matches})
+    has_ust = any(j.job_id == "ust" for j in content.experience)
+    if len(numbers) > 1:
+        return phrases
+    if has_ust and any(n != "12" for n in numbers):
+        return phrases
+    return []
 
 
 def _segments_with(text: str, keyword: str) -> list[str]:
@@ -152,14 +342,24 @@ def _segments_with(text: str, keyword: str) -> list[str]:
 
 
 def in_progress_certification_claims(content: ResumeContent, source: str) -> list[str]:
-    """Certifications the facts say are in progress, but the CV text presents without that caveat."""
+    """Certifications the facts say are in progress / exam pending, but the CV text presents without that caveat."""
     flagged = []
+    full_text = content.all_text()
     for cert in CERTIFICATIONS:
         in_facts = _segments_with(source, cert)
         if not in_facts or not all(IN_PROGRESS.search(seg) for seg in in_facts):
             continue  # not in the facts, or held: other checks (or nothing) apply
-        if any(not IN_PROGRESS.search(seg) for seg in _segments_with(content.all_text(), cert)):
+        if any(not IN_PROGRESS.search(seg) for seg in _segments_with(full_text, cert)):
             flagged.append(cert)
+
+    # AWS Cloud Practitioner: block 'certified' next to AWS, and require pending-exam qualifier whenever facts have it
+    if _AWS_CERTIFIED_RE.search(full_text):
+        flagged.append("AWS (must not be written as 'certified')")
+    aws_fact_segs = [seg for seg in _SEGMENT.split(source) if _AWS_CP_RE.search(seg)]
+    if aws_fact_segs and all(IN_PROGRESS.search(seg) for seg in aws_fact_segs):
+        aws_cv_segs = [seg for seg in _SEGMENT.split(full_text) if _AWS_CP_RE.search(seg)]
+        if any(not IN_PROGRESS.search(seg) for seg in aws_cv_segs):
+            flagged.append("AWS Cloud Practitioner")
     return flagged
 
 
@@ -351,6 +551,34 @@ def run_checks(
     if claims:
         findings.append(Finding("blocker", f"Claims not supported by your facts: {', '.join(claims)}",
                                 "Remove them; if the posting asks for them, they are gaps, not claims."))
+    dup_phrases = repeated_phrases(content)
+    if dup_phrases:
+        findings.append(Finding("blocker", f"Repeated consecutive phrase: {', '.join(dup_phrases)}",
+                                "Remove the duplicated phrase."))
+    broken_de = empty_de_paren_patterns(content)
+    if broken_de:
+        findings.append(Finding("blocker", f"Broken empty 'de (' pattern: {', '.join(broken_de)}",
+                                "Include the missing noun before the parenthesis (e.g. 'una plataforma core de seguros (iAxis/INSIS)')."))
+    bad_team_sizes = inconsistent_team_sizes(content)
+    if bad_team_sizes:
+        findings.append(Finding("blocker", f"Conflicting or non-standard team-size figures: {', '.join(bad_team_sizes)}",
+                                "Use only one team-size figure per resume (prefer '12 developers' / '12 desarrolladores'); do not mix 12 and 15."))
+    dup_clauses = repeated_clauses(content)
+    if dup_clauses:
+        findings.append(Finding("blocker", f"Repeated sentence or clause within the resume: {', '.join(dup_clauses)}",
+                                "Remove the duplicated sentence or clause from one of the bullets."))
+    en_leaks = english_words_in_spanish(content, lang)
+    if en_leaks:
+        findings.append(Finding("blocker", f"Untranslated English words in Spanish resume: {', '.join(en_leaks)}",
+                                "Translate them into Spanish (e.g. 'validation' -> 'validación')."))
+    sb_ver = spring_boot_version_qualifier(content)
+    if sb_ver:
+        findings.append(Finding("blocker", f"Spring Boot version parenthetical found: {', '.join(sb_ver)}",
+                                "Remove '(latest versions)' / '(últimas versiones)' after Spring Boot."))
+    bad_headline = dirty_headline_patterns(content, lang)
+    if bad_headline:
+        findings.append(Finding("blocker", f"Unnormalized headline: {', '.join(bad_headline)}",
+                                "Use a clean canonical headline in the resume language with 'Senior' before the role."))
     if master is not None:
         skills_only = skills_only_claims(content, master, lang)
         if skills_only:

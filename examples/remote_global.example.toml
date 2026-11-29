@@ -1,0 +1,231 @@
+# Remote Global track configuration (editable).
+# Copy to data/remote_global.toml and customize boards, staffing firms, or FX fallbacks.
+
+[settings]
+daily_cap = 5
+floor_cad = 85000
+default_ask_usd = "$70,000–$75,000 USD/yr"
+max_age_days = 14
+
+# Fallback FX rates to CAD used only when live daily rate lookup is unavailable.
+[fx_fallback]
+CAD = 1.0
+USD = 1.38
+EUR = 1.48
+GBP = 1.74
+
+# Remote-first companies hiring in Canada, Americas/LATAM, or worldwide (Greenhouse / Lever / Ashby / Workable).
+[[remote_boards]]
+company = "GitLab"
+ats = "greenhouse"
+token = "gitlab"
+
+[[remote_boards]]
+company = "Automattic"
+ats = "greenhouse"
+token = "automattic"
+
+[[remote_boards]]
+company = "Toptal"
+ats = "greenhouse"
+token = "toptal"
+
+[[remote_boards]]
+company = "Shopify"
+ats = "greenhouse"
+token = "shopify"
+
+[[remote_boards]]
+company = "Wealthsimple"
+ats = "ashby"
+token = "wealthsimple"
+
+[[remote_boards]]
+company = "1Password"
+ats = "greenhouse"
+token = "1password"
+
+[[remote_boards]]
+company = "Zapier"
+ats = "greenhouse"
+token = "zapier"
+
+[[remote_boards]]
+company = "Doist"
+ats = "ashby"
+token = "doist"
+
+[[remote_boards]]
+company = "Deel"
+ats = "ashby"
+token = "deel"
+
+[[remote_boards]]
+company = "Remote.com"
+ats = "greenhouse"
+token = "remotecom"
+
+[[remote_boards]]
+company = "Oyster"
+ats = "ashby"
+token = "oyster"
+
+[[remote_boards]]
+company = "Thoughtworks"
+ats = "greenhouse"
+token = "thoughtworks"
+
+[[remote_boards]]
+company = "EPAM"
+ats = "greenhouse"
+token = "epam"
+
+[[remote_boards]]
+company = "Globant"
+ats = "greenhouse"
+token = "globant"
+
+[[remote_boards]]
+company = "Endava"
+ats = "workable"
+token = "endava"
+
+[[remote_boards]]
+company = "Nearsure"
+ats = "lever"
+token = "nearsure"
+
+[[remote_boards]]
+company = "Encora"
+ats = "workable"
+token = "encora"
+
+[[remote_boards]]
+company = "BairesDev"
+ats = "greenhouse"
+token = "bairesdev"
+
+[[remote_boards]]
+company = "Softtek"
+ats = "workable"
+token = "softtek"
+
+[[remote_boards]]
+company = "Applaudo"
+ats = "workable"
+token = "applaudo"
+
+[[remote_boards]]
+company = "Wizeline"
+ats = "lever"
+token = "wizeline"
+
+[[chile_boards]]
+company = "Globant"
+ats = "greenhouse"
+token = "globant"
+
+[[chile_boards]]
+company = "Accenture Chile"
+ats = "greenhouse"
+token = "accenture"
+
+[[chile_boards]]
+company = "NTT Data"
+ats = "greenhouse"
+token = "nttdata"
+
+[[chile_boards]]
+company = "Falabella Tech"
+ats = "greenhouse"
+token = "falabella"
+
+[[chile_boards]]
+company = "Sonda"
+ats = "workable"
+token = "sonda"
+
+# Canadian staffing & consulting career feeds (companies on the active-interview hold list are skipped automatically).
+[[canada_staffing_boards]]
+company = "Robert Half"
+ats = "greenhouse"
+token = "roberthalf"
+
+[[canada_staffing_boards]]
+company = "TEKsystems"
+ats = "greenhouse"
+token = "teksystems"
+
+[[canada_staffing_boards]]
+company = "Randstad Digital"
+ats = "greenhouse"
+token = "randstaddigital"
+
+[[canada_staffing_boards]]
+company = "Procom"
+ats = "workable"
+token = "procom"
+
+[[canada_staffing_boards]]
+company = "Altis"
+ats = "workable"
+token = "altis"
+
+[[canada_staffing_boards]]
+company = "Hays"
+ats = "greenhouse"
+token = "hays"
+
+[[canada_staffing_boards]]
+company = "CGI"
+ats = "greenhouse"
+token = "cgi"
+
+[[canada_staffing_boards]]
+company = "Capgemini"
+ats = "greenhouse"
+token = "capgemini"
+
+[[canada_staffing_boards]]
+company = "Infosys"
+ats = "greenhouse"
+token = "infosys"
+
+[[canada_staffing_boards]]
+company = "TCS"
+ats = "greenhouse"
+token = "tcs"
+
+[[canada_staffing_boards]]
+company = "LTIMindtree"
+ats = "greenhouse"
+token = "ltimindtree"
+
+[[canada_staffing_boards]]
+company = "HCL"
+ats = "greenhouse"
+token = "hcltech"
+
+[[canada_staffing_boards]]
+company = "Accenture"
+ats = "greenhouse"
+token = "accenture"
+
+# LinkedIn remote search definitions (used by browser scout / manual link builder).
+[linkedin_remote]
+locations = ["United States", "Canada", "Worldwide", "Latin America"]
+keywords = [
+    "Java Backend Developer",
+    "Spring Boot Developer",
+    "Oracle PL/SQL Developer",
+    "Business Systems Analyst",
+    "Application Support Engineer",
+    "Data Analyst",
+    "Java Developer",
+    "Senior Java Engineer",
+    "Backend Engineer Java",
+    "Spring Boot",
+    "Java Application Support",
+    "Production Support Java Oracle",
+    "Guidewire",
+]

@@ -25,11 +25,13 @@ _LANGUAGE_RULES = {
         "'ingénieur' is a protected title in Quebec (OIQ) and the candidate is not a member."
     ),
     "es": (
-        "Write in professional Chilean Spanish (the resume is for a posting in Chile). Use Chilean job "
-        "titles for the headline: 'Analista Funcional', 'Analista de Negocios', 'Líder Técnico', "
-        "'Ingeniero de Soporte', 'Desarrollador Java', 'Analista de Datos'. Keep technology names, "
-        "certifications and the English job titles in the facts as they are. Bullets in the first person "
-        "implied, past tense (Lideré, Diseñé, Implementé); never use 'yo'. Never invent or upgrade a title."
+        "Write in professional Spanish (for a Chilean or LATAM Spanish-language posting). Adapt the "
+        "headline to the posting's own Spanish title when it truthfully matches the candidate's real "
+        "experience (e.g. 'Desarrollador Java', 'Analista de Sistemas', 'Analista Funcional', "
+        "'Analista QA', 'Analista de Datos / BI', 'Soporte de Aplicaciones', 'Líder Técnico'). "
+        "Keep technology names, certifications and the English job titles in the facts as they are. "
+        "Bullets in the first person implied, past tense (Lideré, Diseñé, Implementé); never use 'yo'. "
+        "Never invent skills, experience, or upgrade a title."
     ),
 }
 # For a candidate whose field has nothing to do with engineering (`protect_engineer_title = false`).
@@ -86,16 +88,29 @@ Use Y only when the facts give a number or a concrete result. When they do not, 
 plainly: never invent a measure. One or two lines; no filler adjectives, no passive voice.
 - Mirror the posting's vocabulary only where the facts support it (e.g. use the posting's own term for a \
 tool or practice when the facts show it).
-- Headline: the candidate's real level and stack, aligned with the posting's title when truthful.
+- Headline rules (CRITICAL):
+  * Set the resume headline to the job posting's title (e.g. "Java Developer", "Analista de Sistemas", "Business Systems Analyst", "Application Support Analyst") ONLY when it truthfully matches the candidate's real experience in <facts>.
+  * NEVER use "Full-Stack", "Full Stack" or "Fullstack" in the headline; instead use "Java Backend Developer" (English) or "Desarrollador Java Backend" (Spanish).
+  * NEVER use "Data Engineer" or "Ingeniero de Datos" in the headline; instead use "Data / BI Analyst" (English) or "Analista de Datos / BI" (Spanish).
+  * NEVER use "Automation", "Automatizador" or "Automatización" in a QA headline; instead use "QA / Test Analyst (Functional and Data Validation)" (English) or "Analista QA (Validación Funcional y de Datos)" (Spanish).
+  * Language qualifiers like "(Canadian French)" or "(Bilingual)" in the headline are allowed because the candidate speaks English, French and Spanish.
 - Summary: about 3 lines (3 sentences, max 60 words), specific to this posting, first person implied (no "I"). \
-It states ONE profile, the one in the headline: never two profiles ("developer and analyst") and never \
-"now targeting ... roles".
+It MUST describe the SAME single profile as the headline: never mix two profiles ("developer and analyst", or opening a support/analyst/QA resume with "Software engineer and technical lead") and never write "now targeting ... roles".
 - Each job's technology stack is printed automatically under its bullets: never write a Stack line.
 - Competencies: 6-8 capabilities the posting cares about (e.g. the posting's key skills \
 and areas, in its own words), not a copy of the Tools line; avoid repeating the \
 same item across competencies, tools and methodologies.
-- Years and tenure (CRITICAL): "13+ years" describes overall software engineering / IT / insurance technology career experience (or Java). NEVER attach "13+ years" to Spring Boot (the candidate has 13+ years in software engineering/Java/insurance technology, but only 5 years with Spring Boot, from 2021). Spring Boot must either be stated separately as "5 years" or listed without a year count (e.g. "Software engineer with 13+ years in insurance technology, building production backend services in Java 8/17, including 5 years with Spring Boot microservices").
-- Honest titles with 13+ years: Never claim the candidate is a "[Title] with 13+ years" for a role the candidate never held for 13+ years (such as "Business Systems Analyst with 13+ years" or "Senior Data Engineer with 13+ years"). For analyst roles, open with: "Software engineer and technical lead with 13+ years in insurance technology, with strong requirements analysis and stakeholder experience". For data roles, open with: "Software engineer with 13+ years in insurance technology, including SQL, data migration and ETL work".
+- Years and tenure (CRITICAL):
+  * NEVER attach "13+ years" to a title the candidate never held (e.g. never write "Data / BI Analyst with 13+ years", "Analista de Datos con más de 13 años", "QA / Test Analyst with 13+ years", or "Business Systems Analyst with 13+ years"). Instead, state the profile from the headline and phrase the tenure as "13+ years in insurance and financial technology" (Spanish: "más de 13 años de trayectoria en tecnología de seguros y servicios financieros") followed by the relevant skills (e.g. "Data / BI Analyst bringing 13+ years in insurance and financial technology, focused on SQL Server, Oracle PL/SQL, SSIS ETL, data migration and Power BI KPI reporting").
+  * NEVER attach "13+ years" to Spring Boot (the candidate has 13+ years in insurance and financial technology / Java, and 5 years with Spring Boot from Aug 2021 to Jul 2026). "5 years with Spring Boot" (or listing Spring Boot without a year count) is valid and allowed.
+- QA / Test Analyst restriction (CRITICAL): NEVER claim writing test plans, test cases, or test strategies anywhere in the summary, competencies, or bullets (those terms are blocked by the fact verifier). QA content may ONLY describe data-integrity validation with SQL, functional validation, data migration verification, defect/ticket tracking in Jira and Azure DevOps, and UAT support.
+- AWS Cloud Practitioner & Certifications in summary (CRITICAL): Never present AWS Cloud Practitioner as held or certified in the summary. Either OMIT AWS Cloud Practitioner from the summary (recommended, as it is printed automatically in the Certifications section) or write it with the exact qualifier: "AWS Cloud Practitioner (course completed, exam pending)" (Spanish: "AWS Cloud Practitioner (curso completado, examen pendiente)", French: "AWS Cloud Practitioner (cours complété, examen en attente)"). Never write "certified" next to AWS, and never write "certified Scrum Master" (if mentioning Scrum Master in the summary, write "Scrum Master Professional Certificate (SMPC®)" or omit it).
+- Never copy unverified adjectives from the job posting (CRITICAL): Do NOT copy adjectives from the job posting that are not in <facts>, such as "secured", "secure", "scalable", "cloud-native", "high-scale", "mission-critical", "fault-tolerant", "low-latency", "high-availability", or "serverless". The fact verifier fails on them.
+- Never invent finance/audit claims not in <facts> (CRITICAL): NEVER write "before the close", "audit-ready", "internal controls", "audit support", "month-end", or "financial close". The fact verifier blocks all of them.
+- Team size consistency (CRITICAL): Use only ONE team-size figure per resume — always prefer "12 developers" / "12 desarrolladores" from the UST code review bullet ("a distributed team of 12 developers" / "un equipo distribuido de 12 desarrolladores"). Do NOT mix 12 and 15 (or 10) in the same resume.
+- Spanish UST platform phrase & pure Spanish vocabulary (CRITICAL): In Spanish resumes, always write the UST platform phrase as "una plataforma core de seguros (iAxis/INSIS) de USD 6 M para Zurich Santander" (never leave an empty "de (" pattern like "una plataforma de (iAxis/INSIS)"), and never leave common English words untranslated (write "validación" instead of "validation", "reportería" instead of "reporting").
+- No duplicated sentences or clauses (CRITICAL): Never repeat the same sentence or clause (such as "coordinating data engineering and BI teams across 2 countries") across two different bullets in the same resume.
+- No Spring Boot version parenthetical (CRITICAL): Never write "(latest versions)", "(últimas versiones)", or "(dernières versions)" after Spring Boot.
 - Hands-on developer profile (CRITICAL): The summary and the first 3-4 bullets of each job MUST focus on hands-on coding and technical engineering (Java 8/17, Spring Boot, REST APIs, Oracle SQL/PL/SQL, query tuning, microservices, production support/troubleshooting). Put coordination, stakeholder/BA, or PM work into at most ONE bullet at the end of a job.
 - Training-only technologies (CRITICAL): Never claim Kafka, React, Docker, or Kubernetes as professional experience in the summary, competencies, or job bullets. They may appear ONLY on the "Familiar with / training" line if present in <facts>.
 - Experience: one entry per job id, in the facts' order. Lead each job with hands-on technical work, then leadership/coordination in a single bullet at the end. Never merge unrelated achievements into one bullet. The whole CV must fit on 2 pages.
@@ -119,19 +134,27 @@ Keep the verb's real weight: worked/reviewed/tracked/mentored never become led/b
 
 
 def _facts(master: CVMaster, lang: Language) -> str:
+    import re
+
     jobs = "\n\n".join(
         f"[job_id: {j.id}] {j.title} | {j.company} | {j.location} | {j.dates}\n"
         + "\n".join(f"- {b}" for b in j.bullets)
         + (f"\nStack (printed automatically under the job, never write it yourself): {', '.join(j.stack)}" if j.stack else "")
         for j in master.jobs(lang)
     )
-    return (
+    raw = (
         f"Summary facts:\n{master.summary_facts(lang)}\n\nJobs:\n{jobs}\n\n"
         f"Education:\n" + "\n".join(master.education(lang)) + "\n\n"
         f"Certifications: {master.certifications(lang)}\n"
         f"Languages: {master.languages(lang)}\n"
         f"Tools list: {json.dumps(master.tools(lang), ensure_ascii=False)}\n"
         f"Methodologies list: {json.dumps(master.methodologies(lang), ensure_ascii=False)}"
+    )
+    return re.sub(
+        r"\b(Spring\s+Boot)\s*\((?:latest\s+versions?|últimas\s+versiones|ultimas\s+versiones|dernières\s+versions?)\)",
+        r"\1",
+        raw,
+        flags=re.IGNORECASE,
     )
 
 
@@ -172,18 +195,32 @@ def build_messages(
 def _role_block(base: RoleBase, lang: Language) -> str:
     role = base.role
     text = (
-        f"<target_role>\nRole: {role.name}\nHeadline for this role: {role.headline} (adapt it only to the "
-        "posting's own title).\n"
+        f"<target_role>\nRole: {role.name}\nHeadline for this role: {role.headline} (set the headline to the "
+        "job posting's own title when it truthfully matches the candidate's real experience; NEVER use "
+        "'Full-Stack'/'Full Stack' — use 'Java Backend Developer' / 'Desarrollador Java Backend'; NEVER use "
+        "'Data Engineer'/'Ingeniero de Datos' — use 'Data / BI Analyst' / 'Analista de Datos / BI'; NEVER use "
+        "'Automation' in a QA headline — use 'QA / Test Analyst (Functional and Data Validation)' / "
+        "'Analista QA (Validación Funcional y de Datos)'; language qualifiers like '(Canadian French)' are allowed).\n"
         "Summary rules for this role:\n"
-        "- Never attach '13+ years' to a title the candidate did not hold for 13+ years. Specifically, NEVER write "
-        "'Business Systems Analyst with 13+ years' or 'Data Engineer with 13+ years'. For BSA/analyst roles, open "
-        "with 'Software engineer and technical lead with 13+ years in insurance technology, with strong requirements "
-        "analysis and stakeholder experience'. For data roles, open with 'Software engineer with 13+ years in insurance "
-        "technology, including SQL, data migration and ETL work'.\n"
-        "- Never attach '13+ years' to Spring Boot: candidate has 13+ years in software engineering/Java/insurance "
-        "technology, but only 5 years with Spring Boot. Either state Spring Boot separately as '5 years' or list it "
-        "without a year count (e.g. 'Software engineer with 13+ years in insurance technology, building production "
-        "backend services in Java 8/17, including 5 years with Spring Boot microservices').\n"
+        "- The summary MUST describe the SAME single profile as the headline (e.g. a Support Analyst headline must "
+        "open as a Support Analyst, NEVER with 'Software engineer and technical lead'; a QA Analyst headline must "
+        "open as a QA / Test Analyst, NEVER with 'Software engineer').\n"
+        "- Never attach '13+ years' directly to a title the candidate never held; phrase tenure as '13+ years in "
+        "insurance and financial technology' (Spanish: 'más de 13 años en tecnología de seguros y servicios financieros') "
+        "and then list the relevant skills.\n"
+        "- Never attach '13+ years' to Spring Boot: candidate has 13+ years in insurance and financial technology, "
+        "and 5 years with Spring Boot (Aug 2021 – Jul 2026). Stating '5 years with Spring Boot' is allowed.\n"
+        "- Never present AWS Cloud Practitioner as held or certified in the summary; omit it from the summary or "
+        "include the exact '(course completed, exam pending)' / '(curso completado, examen pendiente)' qualifier.\n"
+        "- Do not copy adjectives from the job posting that are not in <facts> (e.g. 'secured', 'scalable', 'cloud-native').\n"
+        "- Never write finance/audit claims not in <facts>: 'before the close', 'audit-ready', 'internal controls', "
+        "'audit support', 'month-end', 'financial close'.\n"
+        "- Use only ONE team-size figure per resume (prefer '12 developers' / '12 desarrolladores' from the code review bullet); "
+        "never mix 12 and 15 in the same resume.\n"
+        "- In Spanish, always write the UST platform phrase as 'una plataforma core de seguros (iAxis/INSIS) de USD 6 M para Zurich Santander' "
+        "(never leave an empty 'de (' pattern).\n"
+        "- For QA roles, NEVER claim writing test plans or test cases; describe only data-integrity validation with SQL, "
+        "functional validation, defect/ticket tracking, and UAT support.\n"
         f"ATS keywords of this role: {', '.join(role.ats_keywords)}\n"
         f"Emphasis: {role.focus}\n"
         "Mirror one of these keywords ONLY when the facts support it; the others stay out of the resume. "
@@ -205,6 +242,103 @@ def _role_block(base: RoleBase, lang: Language) -> str:
     return text + "</target_role>"
 
 
+def normalize_headline(headline: str, lang: Language) -> str:
+    """Enforce hard headline guardrails:
+    - Never Full-Stack, never Data Engineer, never QA Automation.
+    - Never copy seniority codes (Pl, Sr & Spec, Jr/Ssr), gender markers (H/F, f/m/d, m/w/d),
+      team/department names after a comma/dash/pipe, or a language different from `lang`.
+    - Put 'Senior' before the role, never at the end.
+    - Map to a clean truthful headline in `lang`.
+    """
+    import re
+
+    h = (headline or "").strip()
+    if not h:
+        return "Desarrollador Java Backend" if lang == "es" else ("Développeur Java" if lang == "fr" else "Java Developer")
+
+    # Preserve clean bilingual support titles with (Canadian French) / (Bilingual)
+    if lang == "en" and re.fullmatch(r"(?:Bilingual\s+)?(?:Product\s+|Application\s+|Technical\s+)?Support\s+Analyst(?:\s+\((?:Canadian\s+French|Bilingual)\))?", h, re.IGNORECASE):
+        return h
+
+    # 1. Hard role-family overrides first
+    if re.search(r"\bfull[- ]?stack\b", h, re.IGNORECASE):
+        return "Desarrollador Java Backend" if lang == "es" else ("Développeur Java Backend" if lang == "fr" else "Java Backend Developer")
+    if re.search(r"\b(?:data\s+engineer\w*|ingeniero\s+de\s+datos\w*|especialista\s+en\s+datos(?:\s*/\s*bi)?|snowflake|dbtcore)\b", h, re.IGNORECASE):
+        return "Analista de Datos / BI" if lang == "es" else ("Analyste de données / BI" if lang == "fr" else "Data / BI Analyst")
+    if re.search(r"\b(?:automation|automatizador(?:a|/a)?|automatizaci[óo]n)\b", h, re.IGNORECASE):
+        return (
+            "Analista QA (Validación Funcional y de Datos)"
+            if lang == "es"
+            else ("Analyste QA" if lang == "fr" else "QA / Test Analyst (Functional and Data Validation)")
+        )
+
+    low = h.lower()
+    has_multi_level_code = bool(re.search(r"\b(?:pl,?\s*sr|jr\s*/\s*ssr|ssr|semi[- ]?senior|mid[- ]?level|intermediate|ii\b)\b", low))
+    has_senior = bool(re.search(r"\b(?:senior|sr\.?|confirm[ée])\b", low)) and not has_multi_level_code
+
+    if lang == "es":
+        if re.search(r"\b(?:datos|data|bi\b|power\s*bi|etl|analytics|anal[íi]tica)\b", low):
+            return "Analista de Datos / BI"
+        if re.search(r"\b(?:qa|calidad|test(?:ing)?|pruebas)\b", low):
+            return "Analista QA (Validación Funcional y de Datos)"
+        if re.search(r"\b(?:soporte|support|producci[óo]n|production)\b", low):
+            return "Analista de Soporte de Aplicaciones"
+        if re.search(r"\b(?:funcional|functional)\b", low):
+            return "Analista Funcional"
+        if re.search(r"\b(?:sistemas|systems|business\s+analyst|analista\s+de\s+negocio|agile\s+business\s+analyst|analyst|analista)\b", low):
+            return "Analista de Sistemas"
+        if re.search(r"\b(?:implementaci[óo]n|implementation|consultor|consultant)\b", low):
+            return "Consultor de Implementación"
+        if re.search(r"\b(?:oracle|pl/sql)\b", low):
+            return "Desarrollador Oracle PL/SQL"
+        if re.search(r"\b(?:back[- ]?end|back\b|microservicios|microservices|spring\s*boot)\b", low):
+            return "Desarrollador Java Backend"
+        return "Desarrollador Java"
+
+    if lang == "fr":
+        if re.search(r"\b(?:donn[ée]es|data|bi\b|power\s*bi)\b", low):
+            return "Analyste de données / BI"
+        if re.search(r"\b(?:qa|qualit[ée]|test)\b", low):
+            return "Analyste QA"
+        if re.search(r"\b(?:fonctionnel|functional)\b", low):
+            return "Analyste fonctionnel"
+        if re.search(r"\b(?:affaires|business\s+analyst|analyste)\b", low):
+            return "Analyste d'affaires"
+        if re.search(r"\b(?:back[- ]?end|microservices|spring\s*boot)\b", low):
+            return "Développeur Java Backend"
+        return "Développeur Java sénior" if has_senior else "Développeur Java"
+
+    # English (lang == 'en')
+    sr = "Senior " if has_senior else ""
+    if re.search(r"\bpower\s*bi\b", low):
+        return f"{sr}Power BI Developer"
+    if re.search(r"\b(?:data\s*/\s*bi|bi\s+analyst|business\s+intelligence|data\s+analyst|datos)\b", low):
+        return f"{sr}Data / BI Analyst" if "bi" in low else f"{sr}Data Analyst"
+    if re.search(r"\b(?:qa|quality\s+assurance|test\s+analyst|test\s+engineer|product\s+testing)\b", low):
+        return f"{sr}QA Engineer" if "qa engineer" in low else "QA / Test Analyst (Functional and Data Validation)"
+    if re.search(r"\b(?:production\s+support|production\s+application\s+support)\b", low):
+        return f"{sr}Production Support Analyst"
+    if re.search(r"\b(?:application\s+support|business\s+application\s+support|support\s+analyst|support\s+engineer|soporte)\b", low):
+        return f"{sr}Application Support Analyst"
+    if re.search(r"\btechnical\s+business\s+analyst\b", low):
+        return f"{sr}Technical Business Analyst"
+    if re.search(r"\b(?:business\s+systems\s+analyst|systems\s+analyst|process\s+enablement\s+analyst|sistemas)\b", low):
+        return f"{sr}Business Systems Analyst"
+    if re.search(r"\b(?:business\s+analyst|functional\s+analyst|analista)\b", low):
+        return f"{sr}Business Analyst"
+    if re.search(r"\b(?:implementation\s+(?:consultant|specialist)|solutions?\s+consultant|professional\s+services\s+consultant)\b", low):
+        return f"{sr}Implementation Consultant"
+    if re.search(r"\b(?:oracle|pl/sql)\b", low):
+        return f"{sr}Oracle PL/SQL Developer"
+    if re.search(r"\b(?:back[- ]?end|spring\s*boot|microservices|microservicios)\b", low):
+        return f"{sr}Java Backend Developer"
+    if re.search(r"\bsoftware\s+engineer\b", low) and "java" not in low:
+        return f"{sr}Software Engineer"
+    if re.search(r"\bapplication\s+developer\b", low) and "java" not in low:
+        return f"{sr}Application Developer"
+    return f"{sr}Java Developer"
+
+
 class ResumeWriterAgent:
     def __init__(self, llm: BaseChatModel) -> None:
         self._llm = structured_llm(llm, ResumeContent)
@@ -224,4 +358,5 @@ class ResumeWriterAgent:
             build_messages(jd_text, master, lang, candidate_notes, previous, feedback, quebec, role_base)
         )
         assert isinstance(result, ResumeContent)
+        result.title = normalize_headline(result.title, lang)
         return result

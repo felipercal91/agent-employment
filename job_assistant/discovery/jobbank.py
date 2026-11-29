@@ -24,16 +24,75 @@ SEARCH_URL = f"{BASE_URL}/jobsearch/jobsearch"
 
 # Standard search terms mapped to candidate's target roles and government targets
 DEFAULT_JOBBANK_QUERIES = [
-    {"query": "National Defence", "location": ""},
-    {"query": "Defence IT", "location": ""},
-    {"query": "Java Developer", "location": "Toronto, ON"},
+    {"query": "Java", "location": "Toronto, ON"},
+    {"query": "Java", "location": "Mississauga, ON"},
+    {"query": "Java", "location": "Markham, ON"},
+    {"query": "Java", "location": "Waterloo, ON"},
+    {"query": "Java", "location": "Ottawa, ON"},
+    {"query": "Java", "location": "Remote"},
     {"query": "Java Developer", "location": "Canada"},
-    {"query": "Business Systems Analyst", "location": "Toronto, ON"},
-    {"query": "Business Analyst", "location": "Toronto, ON"},
-    {"query": "Quality Assurance Analyst", "location": "Toronto, ON"},
-    {"query": "Data Analyst", "location": "Toronto, ON"},
-    {"query": "Application Support", "location": "Toronto, ON"},
+    {"query": "Application Support Java", "location": "Toronto, ON"},
+    {"query": "Integration Developer Java", "location": "Toronto, ON"},
 ]
+
+INDEED_RSS_CITIES = (
+    "Toronto, ON",
+    "Mississauga, ON",
+    "Markham, ON",
+    "Waterloo, ON",
+    "Ottawa, ON",
+    "Remote",
+)
+
+
+def search_indeed_rss(
+    cities: tuple[str, ...] = INDEED_RSS_CITIES,
+    query: str = "Java",
+    client: httpx.Client | None = None,
+) -> tuple[list[Posting], list[str]]:
+    """Fetch public Indeed Canada RSS feeds for `query` across Ontario/Remote cities (non-fatal)."""
+    import xml.etree.ElementTree as ET
+
+    own = client is None
+    client = client or httpx.Client(timeout=12, headers={"User-Agent": USER_AGENT}, follow_redirects=True)
+    postings: list[Posting] = []
+    errors: list[str] = []
+    seen: set[str] = set()
+    try:
+        for city in cities:
+            try:
+                r = client.get("https://ca.indeed.com/rss", params={"q": query, "l": city, "sort": "date"})
+                if r.status_code != 200 or "<rss" not in r.text.lower():
+                    errors.append(f"Indeed RSS ({city}): HTTP {r.status_code}")
+                    continue
+                root = ET.fromstring(r.text)
+                for item in root.findall(".//item"):
+                    link = (item.findtext("link") or "").strip()
+                    if not link or link in seen:
+                        continue
+                    seen.add(link)
+                    raw_title = (item.findtext("title") or "").strip()
+                    parts = [p.strip() for p in raw_title.rsplit(" - ", 2)]
+                    title = parts[0] if parts else raw_title
+                    company = parts[1] if len(parts) >= 2 else ""
+                    loc = parts[2] if len(parts) >= 3 else city
+                    desc = html_to_text(item.findtext("description") or "")
+                    pub = (item.findtext("pubDate") or "").strip()
+                    postings.append(Posting(
+                        source="indeed-rss",
+                        company=company,
+                        title=title,
+                        location=loc,
+                        url=link,
+                        text=desc,
+                        posted_at=pub[:16],
+                    ))
+            except Exception as e:
+                errors.append(f"Indeed RSS ({city}): {e}")
+    finally:
+        if own:
+            client.close()
+    return postings, errors
 
 
 def fetch_job_detail(client: httpx.Client, job_id: str) -> dict[str, str]:
@@ -84,6 +143,7 @@ def search_jobbank(
     errors: list[str] = []
 
     target_queries = queries or DEFAULT_JOBBANK_QUERIES
+    consecutive_errors = 0
 
     try:
         for q_item in target_queries:
@@ -94,10 +154,14 @@ def search_jobbank(
                 params["locationstring"] = location
 
             try:
-                r = client.get(SEARCH_URL, params=params, timeout=15)
+                r = client.get(SEARCH_URL, params=params, timeout=6)
                 if r.status_code != 200:
                     errors.append(f"JobBank search '{query}': HTTP {r.status_code}")
+                    consecutive_errors += 1
+                    if consecutive_errors >= 2:
+                        break
                     continue
+                consecutive_errors = 0
 
                 articles = re.findall(r'<article[^>]*id="article-(\d+)"[^>]*>(.*?)</article>', r.text, re.DOTALL)
                 for aid, body in articles[:limit_per_query]:
@@ -142,6 +206,9 @@ def search_jobbank(
                     )
             except Exception as e:
                 errors.append(f"JobBank '{query}': {e}")
+                consecutive_errors += 1
+                if consecutive_errors >= 2:
+                    break
     finally:
         if own_client:
             client.close()

@@ -21,18 +21,39 @@ TODAY = date(2026, 10, 1)
 PROFILE = CandidateProfile(name="Alex", title="Dev", years_experience=12, skills=["Java"])
 
 
+_DISTINCT_FOCUSES = [
+    ("payments platform reliability", "improved high-volume transaction throughput and daily batch reporting cycles"),
+    ("claims workflow stability", "streamlined policy processing pipelines and automated nightly reconciliation"),
+    ("treasury reporting schedules", "delivered automated quarterly filing workflows and partner data feeds"),
+    ("customer onboarding services", "refined account verification stages and reduced manual back-office handoffs"),
+    ("ledger reconciliation tools", "standardized multi-currency balance checks and end-of-day summary exports"),
+    ("merchant settlement pipelines", "accelerated payout batch processing and exception resolution dashboards"),
+    ("core banking operations", "modernized scheduled posting runs and production incident runbooks"),
+    ("order routing services", "stabilized high-throughput execution queues and operational telemetry"),
+    ("underwriting calculation engine", "refactored legacy rating workflows into maintainable modular services"),
+    ("notification dispatch system", "consolidated outbound alert channels and daily delivery monitoring"),
+]
+
+
 class FakeWriter:
+    def __init__(self, idx: int = 0) -> None:
+        self._idx = idx % len(_DISTINCT_FOCUSES)
+
     def write(self, *args: Any, **kw: Any) -> ResumeContent:
+        topic, detail = _DISTINCT_FOCUSES[self._idx]
         return ResumeContent(
-            title="Senior Java Developer",
-            summary="Java developer with 12 years of experience building Spring Boot microservices.",
-            competencies=["Java", "Spring Boot"],
+            title=f"Senior Java Developer — {topic.title()}",
+            summary=f"Java developer with 12 years focused on {topic}; {detail}.",
+            competencies=["Java", "Spring Boot", "Apache Kafka", "PostgreSQL", "Docker"],
             experience=[
                 JobBullets(job_id="bank", bullets=[
-                    Bullet(lead="Built Spring Boot microservices", rest="for payments."),
-                ])
+                    Bullet(lead=f"Delivered {topic}", rest=f"and {detail}."),
+                ]),
+                JobBullets(job_id="insurer", bullets=[
+                    Bullet(lead=f"Supported {topic}", rest=f"while coordinating {detail}."),
+                ]),
             ],
-            tools=["Java", "Spring Boot"],
+            tools=["Java", "Spring Boot", "Apache Kafka", "PostgreSQL", "Docker"],
             methodologies=["Agile"],
         )
 
@@ -80,10 +101,11 @@ def test_concurrent_row_processing(tmp_path: Path) -> None:
     assert len(rows) == 10
 
     def process(r: dict[str, Any]) -> postular.RowOutcome:
+        company_idx = int(r["company"].split()[-1]) - 1
         return postular.process_row(
             r, path=sheet_path, master=master, profile=PROFILE,
             requirements=FakeRequirements(),  # type: ignore[arg-type]
-            writer=FakeWriter(),  # type: ignore[arg-type]
+            writer=FakeWriter(idx=company_idx),  # type: ignore[arg-type]
             reviewer=FakeReviewer(),  # type: ignore[arg-type]
             output_dir=tmp_path / "out",
             fetch=lambda url: JobDescription(text=JD, title="Java Dev"),

@@ -189,3 +189,190 @@ def score_fit(posting_text: str, profile: CandidateProfile) -> FitResult:
         years_required=years_required,
         years_ok=years_ok,
     )
+
+
+# --- Domain & role-accuracy fit adjustments (penalties & boosts) ---
+
+_PENALTY_PATTERNS: tuple[tuple[str, int, re.Pattern[str]], ...] = (
+    (
+        "edtech_solutions",
+        35,
+        re.compile(
+            r"\b(?:brightspace|edtech|learning\s+management\s+system|solutions\s+consultant\s*[-–—]\s*education|"
+            r"higher\s+education\s+institution)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "french_bi_architecture",
+        35,
+        re.compile(
+            r"architecture\s+d['’]intelligence\s+d['’]affaires|architecte\s+en\s+intelligence|"
+            r"conseiller\.?[èe]re\s+en\s+architecture",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "presales",
+        30,
+        re.compile(
+            r"\b(?:pre-?sales|sales\s+presentations|support\s+the\s+sales\s+process|sales\s+opportunities|"
+            r"product\s+demonstrations\s+before)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "customer_success",
+        30,
+        re.compile(
+            r"\b(?:customer\s+success|customer\s+support\s*&\s*product|help\s+center\s+articles|"
+            r"front-desk\s+check-in|zendesk|intercom)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "product_management",
+        25,
+        re.compile(r"\b(?:product\s+manager|product\s+management|director\s+of\s+product)\b", re.IGNORECASE),
+    ),
+    (
+        "qa_automation_core",
+        35,
+        re.compile(
+            r"\b(?:qa\s+automation|test\s+automation\s+engineer|qa\s+automatizador|"
+            r"selenium|cypress|playwright|katalon|testng|appium|sdet)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "devops_k8s_core",
+        20,
+        re.compile(
+            r"\b(?:devops\s+engineer|site\s+reliability|sre|kubernetes|k8s|terraform|argocd|helm)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "frontend_core",
+        20,
+        re.compile(
+            r"\b(?:front[- ]?end\s+(?:developer|engineer)|react\.?js|angular(?:js)?|vue\.?js|"
+            r"html5,\s*css3,\s*javascript)\b",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+_BOOST_JAVA_SPRING_RE = re.compile(
+    r"\b(?:java\s*(?:8|11|17|21)?\b.*?\bspring\s*boot\b|\bspring\s*boot\b.*?\bjava\b)",
+    re.IGNORECASE | re.DOTALL,
+)
+_BOOST_JAVA_RE = re.compile(r"\b(?:java\s+(?:developer|engineer|backend)|desarrollador\s+java)\b", re.IGNORECASE)
+_BOOST_ORACLE_SQL_RE = re.compile(
+    r"\b(?:oracle|pl/sql|explain\s+plan|sql\s+server|postgresql|query\s+(?:tuning|optimization))\b",
+    re.IGNORECASE,
+)
+_BOOST_APP_SUPPORT_RE = re.compile(
+    r"\b(?:application\s+support|production\s+support|soporte\s+de\s+aplicaciones|soporte\s+productivo|"
+    r"l2/l3|l2\s+support|l3\s+support|incident\s+management|root\s+cause\s+analysis)\b",
+    re.IGNORECASE,
+)
+_BOOST_BSA_BA_RE = re.compile(
+    r"\b(?:business\s+systems\s+analyst|systems\s+analyst|functional\s+analyst|business\s+analyst|"
+    r"analista\s+de\s+sistemas|analista\s+funcional|analista\s+de\s+negocios)\b",
+    re.IGNORECASE,
+)
+_BOOST_INSURANCE_FINANCE_DOMAIN_RE = re.compile(
+    r"\b(?:insurance|insurer|p&c|claims|policy\s+administration|underwriting|seguros|siniestros|"
+    r"banking|financial\s+services|fintech|banca|payments)\b",
+    re.IGNORECASE,
+)
+_BOOST_DATA_BI_RE = re.compile(
+    r"\b(?:ssis|power\s+bi|etl|data\s+migration|data\s+analyst|bi\s+(?:analyst|developer)|"
+    r"analista\s+de\s+datos|analista\s+bi)\b",
+    re.IGNORECASE,
+)
+_BOOST_IMPLEMENTATION_INSURANCE_RE = re.compile(
+    r"\b(?:implementation\s+(?:consultant|specialist)|solutions?\s+consultant|consultor\s+de\s+implementaci[óo]n)\b",
+    re.IGNORECASE,
+)
+
+# Required core stack technologies absent from the candidate's real facts -> cap fit score at 55 (< 60).
+_UNSUPPORTED_CORE_STACK_TITLE_RE = re.compile(
+    r"\b(?:snowflake|dbt(?:core|cloud)?|kubernetes|k8s|golang|\bgo\b|scala|spark|pyspark|databricks|"
+    r"terraform|ruby|rails|rust|php|laravel|c#|\.net|dotnet|angular|vue|bigquery|redshift|c\+\+)\b",
+    re.IGNORECASE,
+)
+_UNSUPPORTED_CORE_STACK_BODY_RE = re.compile(
+    r"\b(?:snowflake|dbt(?:core|cloud)?|\bdbt\b|golang|scala|ruby\s+on\s+rails|php\s+laravel|"
+    r"framework\s+laravel|databricks|pyspark|kubernetes|k8s|\.net\s+framework|entity\s+framework|dapper)\b",
+    re.IGNORECASE,
+)
+
+
+def score_role_fit(title: str, text: str, profile: CandidateProfile, company: str = "") -> FitResult:
+    """Deterministic fit score incorporating domain/role penalties and core-experience boosts.
+
+    Caps fit at 55 whenever the posting's required core stack (e.g. Snowflake, dbt, Kubernetes, Go, Scala)
+    is not present in the candidate's profile skills.
+    """
+    blob = f"{title}\n{company}\n{text or ''}"
+    base = score_fit(blob, profile)
+    # When a posting mentions no technical keywords at all, start at 55 instead of 100 so generic
+    # non-technical postings don't get an automatic 100%.
+    raw_score = 55 if not base.found else base.score
+
+    penalty = 0
+    for _name, pts, pat in _PENALTY_PATTERNS:
+        if pat.search(blob):
+            penalty += pts
+
+    boost = 0
+    if _BOOST_JAVA_SPRING_RE.search(blob):
+        boost += 18
+    elif _BOOST_JAVA_RE.search(blob):
+        boost += 12
+
+    if _BOOST_ORACLE_SQL_RE.search(blob):
+        boost += 12
+
+    if _BOOST_APP_SUPPORT_RE.search(blob):
+        boost += 14
+
+    if _BOOST_BSA_BA_RE.search(blob):
+        boost += 12
+        if _BOOST_INSURANCE_FINANCE_DOMAIN_RE.search(blob):
+            boost += 10
+    elif _BOOST_INSURANCE_FINANCE_DOMAIN_RE.search(blob):
+        boost += 8
+
+    if _BOOST_DATA_BI_RE.search(blob):
+        boost += 12
+
+    if _BOOST_IMPLEMENTATION_INSURANCE_RE.search(title or "") and _BOOST_INSURANCE_FINANCE_DOMAIN_RE.search(blob):
+        boost += 15
+
+    final_score = max(0, min(100, raw_score + boost - penalty))
+
+    # Cap fit at 55 if the posting's required core stack is not in the candidate's facts
+    prof_text = " ".join(profile.skills).lower()
+    has_unsupported_core = False
+    m_title = _UNSUPPORTED_CORE_STACK_TITLE_RE.search(title or "")
+    if m_title and m_title.group(0).lower() not in prof_text:
+        has_unsupported_core = True
+    else:
+        m_body = _UNSUPPORTED_CORE_STACK_BODY_RE.search(text or "")
+        if m_body and m_body.group(0).lower() not in prof_text:
+            has_unsupported_core = True
+
+    if has_unsupported_core:
+        final_score = min(final_score, 55)
+
+    return FitResult(
+        score=final_score,
+        found=base.found,
+        matched=base.matched,
+        missing=base.missing,
+        years_required=base.years_required,
+        years_ok=base.years_ok,
+    )

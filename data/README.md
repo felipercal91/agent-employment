@@ -12,6 +12,7 @@ data/
 ├── cv_master_es.toml       # Optional: Spanish version of your master CV (for LATAM/Chile remote roles)
 ├── profile.toml            # Your structured skills, work authorization, locations, and [situation]
 ├── discovery.toml          # Target ATS boards (Greenhouse/Lever/Ashby), filters, and salary floor
+├── remote_global.toml      # Target watchlists and queries for USA remote, LATAM, Global, and Spain
 ├── roles.toml              # Target role families, title keywords, and ATS keywords
 ├── tracker.xlsx            # Your job tracker workbook (copy from examples/tracker.example.xlsx)
 ├── backups/                # Automatic Excel backups created before every write

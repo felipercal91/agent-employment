@@ -44,26 +44,30 @@ Open `.env` and add your API key:
 All personal files live inside `data/` (gitignored). Copy the templates from `examples/` and fill them in with your real information:
 
 ```powershell
-Copy-Item examples\cv_master.example.toml data\cv_master.toml
-Copy-Item examples\profile.example.toml   data\profile.toml
-Copy-Item examples\discovery.example.toml data\discovery.toml
-Copy-Item examples\roles.example.toml     data\roles.toml
-Copy-Item examples\tracker.example.xlsx   data\tracker.xlsx
+Copy-Item examples\cv_master.example.toml     data\cv_master.toml
+Copy-Item examples\profile.example.toml       data\profile.toml
+Copy-Item examples\discovery.example.toml     data\discovery.toml
+Copy-Item examples\remote_global.example.toml data\remote_global.toml
+Copy-Item examples\roles.example.toml         data\roles.toml
+Copy-Item examples\tracker.example.xlsx       data\tracker.xlsx
 ```
 
 *(Alternatively, you can generate a fresh blank workbook anytime with `python -m job_assistant tracker init`.)*
 
 Edit each file with your own details:
-- **`data/cv_master.toml`**: Your real work history, dates, achievements, skills, certifications, and education. The resume writer is strictly grounded in this file and will never invent titles, dates, or technologies.
+- **`data/cv_master.toml`** (and optional **`data/cv_master_es.toml`** for Spanish): Your real work history, dates, achievements, skills, certifications, and education. The resume writer is strictly grounded in this file and will never invent titles, dates, or technologies.
 - **`data/profile.toml`**: Your target title, years of experience, verified skills, work authorization, target locations, and `[situation]` block (availability, salary expectation, relocation preference).
 - **`data/discovery.toml`**: Your target ATS boards (Greenhouse, Lever, Ashby), location patterns, title exclusions, `max_age_days` (default `14`), and `salary_floor_cad` (default `85000`).
+- **`data/remote_global.toml`**: Watchlists and search queries for USA remote, LATAM nearshore (Mexico, Colombia, Argentina), Global remote boards, and Spain remote.
 - **`data/roles.toml`**: Your target role families (`title_keywords`, `ats_keywords`, `verify_terms`, and tailoring focus).
 
-### 4. Customize code-level filters (important for new users)
+### 4. Customize code-level filters (important if your career/stack differs)
 
-Before running your first search, review two files for your own profile:
-- **`job_assistant/discovery/unified_search.py`**: Update `ACTIVE_INTERVIEWS_EXCLUDE`, `EXCLUDED_CORE_STACK_REGEX`, and `SALARY_FLOOR_CAD` to match your own target stack and active interviews.
-- **`job_assistant/agents/resume_writer.py`**: Review the system prompt constraints to ensure tenure/headline rules match your background.
+Before running your first search on a different career profile, review these files (or ask your AI coding assistant to adapt them to your profession):
+- **`job_assistant/discovery/unified_search.py`**: Update `ACTIVE_INTERVIEWS_EXCLUDE`, `ACTIVE_INTERVIEW_PATTERNS`, `PREVIOUSLY_REJECTED_PATTERNS`, `EXCLUDED_CORE_STACK_REGEX`, and `SALARY_FLOOR_CAD` to match your own target stack and active interviews.
+- **`job_assistant/discovery/canada_enterprise.py`**: Update `CANADA_LINKEDIN_QUERIES` and `CANADA_ENTERPRISE_COMPANIES` for the roles and companies you target.
+- **`job_assistant/scoring/fit.py`**: Update `_UNSUPPORTED_CORE_STACK_TITLE_RE` so roles requiring technologies outside your background are capped below the threshold.
+- **`job_assistant/agents/resume_writer.py`**: Update `normalize_headline()` and the system prompt constraints so headline mapping and summary rules match your target titles and years of experience.
 
 ### 5. Verify installation
 

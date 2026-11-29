@@ -31,7 +31,7 @@ from job_assistant.profile.candidate import CandidateProfile
 from job_assistant.profile.store import ProfileStore
 from job_assistant.tailoring.drafts import slugify
 from job_assistant.tailoring.chile import check_fully_remote, extract_details, is_chile, spanish_roles
-from job_assistant.tailoring.market import Language, detect_market, is_french_text
+from job_assistant.tailoring.market import Language, detect_market, is_french_text, is_spanish_text
 from job_assistant.tracker.workbook import (
     SheetTable,
     TableColumn,
@@ -93,11 +93,18 @@ COLUMNS = [
     _col("contract", "Tipo de contrato", 16, "contrato", "tipo de contrato"),
     _col("salary_clp", "Sueldo (CLP)", 22, "sueldo", "sueldo clp", "salario"),
     _col("salary", "Salary", 24, "salary", "salary range", "posted salary"),
+    # Remote Global track (added at the end: no existing column moves).
+    _col("region_allowed", "Country/Region allowed", 24, "region", "country/region allowed"),
+    _col("employment_type", "Employment type (employee/contractor/EOR)", 24, "employment type", "employment_type"),
+    _col("currency", "Currency", 10, "currency", "moneda"),
+    _col("market", "Market", 16, "market", "mercado"),
 ]
-COUNTRY_OPTIONS = ["Canadá", "Chile"]
+COUNTRY_OPTIONS = ["Canadá", "Chile", "Remoto Global"]
+MARKET_OPTIONS = ["Canada", "Chile remote", "USA remote", "LATAM", "Global"]
 
 
 CHILE_SHEET = "Postular Chile"  # the separate sheet where Grok lists Chilean postings (same columns, Country = Chile)
+REMOTE_SHEET = "Postular Remoto"  # Remote Global track (Canada-eligible / LATAM / Worldwide / EOR)
 
 
 def table(path: Path, sheet: str = SHEET) -> SheetTable:
@@ -120,8 +127,13 @@ def _add_missing_columns(ws: Any) -> list[str]:
         cell.font, cell.fill = copy(template.font), copy(template.fill)
         cell.alignment, cell.border = copy(template.alignment), copy(template.border)
         ws.column_dimensions[cell.column_letter].width = col.width
-        if col.field in ("approved", "country"):
-            options = "Sí,No" if col.field == "approved" else ",".join(COUNTRY_OPTIONS)
+        if col.field in ("approved", "country", "market"):
+            if col.field == "approved":
+                options = "Sí,No"
+            elif col.field == "country":
+                options = ",".join(COUNTRY_OPTIONS)
+            else:
+                options = ",".join(MARKET_OPTIONS)
             dv = DataValidation(type="list", formula1=f'"{options}"', allow_blank=True)
             dv.add(f"{cell.column_letter}{header_row + 1}:{cell.column_letter}500")
             ws.add_data_validation(dv)
@@ -143,6 +155,34 @@ def ensure_sheet(path: Path) -> bool:
         write_header(ws, [(c.field, c.header, c.width) for c in COLUMNS])
         letters = {c.field: ws.cell(1, i).column_letter for i, c in enumerate(COLUMNS, start=1)}
         for field, options in (("status", STATUSES), ("language", ["auto", "en", "fr"]), ("approved", ["Sí", "No"])):
+            dv = DataValidation(type="list", formula1=f"\"{','.join(options)}\"", allow_blank=True)
+            dv.add(f"{letters[field]}2:{letters[field]}500")
+            ws.add_data_validation(dv)
+        backup(path)
+        wb.save(path)
+        return True
+
+
+def ensure_remote_sheet(path: Path) -> bool:
+    """Create the 'Postular Remoto' sheet (same columns + dropdowns as Postular) if missing."""
+    with get_workbook_lock(path):
+        ensure_writable(path)
+        wb = load_workbook(path)
+        if REMOTE_SHEET in wb.sheetnames:
+            if _add_missing_columns(wb[REMOTE_SHEET]):
+                backup(path)
+                wb.save(path)
+            return False
+        ws = wb.create_sheet(REMOTE_SHEET)
+        write_header(ws, [(c.field, c.header, c.width) for c in COLUMNS])
+        letters = {c.field: ws.cell(1, i).column_letter for i, c in enumerate(COLUMNS, start=1)}
+        for field, options in (
+            ("status", STATUSES),
+            ("language", ["auto", "en", "fr", "es"]),
+            ("approved", ["Sí", "No"]),
+            ("employment_type", ["employee", "contractor", "EOR"]),
+            ("market", MARKET_OPTIONS),
+        ):
             dv = DataValidation(type="list", formula1=f"\"{','.join(options)}\"", allow_blank=True)
             dv.add(f"{letters[field]}2:{letters[field]}500")
             ws.add_data_validation(dv)
@@ -177,11 +217,15 @@ def pending_rows(path: Path, only_row: int | None = None, require_description: b
 
 
 def choose_language(row_value: object, jd_text: str) -> Language:
-    """The posting's own language decides, unless the row forces one."""
+    """The posting's own language decides (French, Spanish, or English), unless the row forces one."""
     forced = str(row_value or "").strip().lower()
     if forced in {"en", "fr", "es"}:
         return forced  # type: ignore[return-value]
-    return "fr" if is_french_text(jd_text) else "en"
+    if is_french_text(jd_text):
+        return "fr"
+    if is_spanish_text(jd_text):
+        return "es"
+    return "en"
 
 
 MAX_PATH_CHARS = 200  # Windows stops at 260; leave room for the temp/backup suffixes
@@ -355,10 +399,10 @@ def process_row(
         folder, pdf = bounded_paths(day_dir, str(master.contact.get("file_prefix", "CV")),
                                     lang, company, role)
         folder.mkdir(parents=True, exist_ok=True)
-    quebec = False if chile else detect_market(jd.text, location, company).is_quebec
+    quebec = False if (chile or lang == "es") else detect_market(jd.text, location, company).is_quebec
     role_base, master_note = None, ""
     if roles:  # start from the master resume of the closest role, and say which and why
-        picked = match_role(role, jd.text, spanish_roles(roles) if chile else roles)
+        picked = match_role(role, jd.text, spanish_roles(roles) if (chile or lang == "es") else roles)
         role_base = RoleBase(picked.role, load_master_content(masters_dir, picked.role) if masters_dir else "")
         master_note = f"{picked.role.name}. {picked.reason}"
 

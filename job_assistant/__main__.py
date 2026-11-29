@@ -886,7 +886,9 @@ def cmd_masters(args: argparse.Namespace) -> int:
 
 
 def cmd_search(args: argparse.Namespace) -> int:
-    """Unified morning search: Government of Canada (DND / Job Bank), ATS company boards, and Chile remote."""
+    """Unified morning search: Canada, Remote Global, and Chile remote."""
+    from datetime import date
+
     from job_assistant.cv.roles import RolesNotFoundError, load_roles
     from job_assistant.discovery.discover import load_config
     from job_assistant.discovery.unified_search import run_unified_search
@@ -919,31 +921,41 @@ def cmd_search(args: argparse.Namespace) -> int:
         config=config,
         inbox_dir=settings.data_dir / "inbox",
         top_canada=args.top_canada,
+        top_remote=getattr(args, "top_remote", 5),
         top_chile=args.top_chile,
         include_jobbank=not args.no_jobbank,
         include_boards=not args.no_boards,
+        include_remote_global=not getattr(args, "no_remote", False),
         include_chile=not args.no_chile,
+        data_dir=settings.data_dir,
     )
 
-    print("\n=== DAILY SEARCH SUMMARY ===")
-    print(f"  Jobs found      : {res.postings_found}")
-    print(f"  Added (Canada)  : {res.canada_added}")
-    print(f"  Added (Chile)   : {res.chile_added}")
-    print(f"  Duplicates      : {res.duplicates_skipped}")
-    print(f"  Filtered out    : {res.filtered_out}")
+    print("\n=== DAILY SEARCH SUMMARY (BY TRACK) ===")
+    print(f"  Canada        : found {res.canada_found} | added {res.canada_added} (cap {args.top_canada})")
+    print(f"  Remote Global : found {res.remote_found} | added {res.remote_added} (cap {getattr(args, 'top_remote', 5)})")
+    print(f"  Chile Remote  : found {res.chile_found} | added {res.chile_added} (cap {args.top_chile})")
+    print(f"  Total found   : {res.postings_found} | duplicates: {res.duplicates_skipped} | filtered: {res.filtered_out}")
     if res.filtered_reasons:
-        for reason, count in sorted(res.filtered_reasons.items(), key=lambda kv: -kv[1]):
+        print("  Top filter reasons:")
+        for reason, count in sorted(res.filtered_reasons.items(), key=lambda kv: -kv[1])[:10]:
             print(f"    - {reason}: {count}")
+    if res.rejected_title_samples and (getattr(args, "show_rejected_sample", False) or date.today().weekday() == 0):
+        print(f"\n  Weekly rejected title sample ({len(res.rejected_title_samples)} titles for tuning):")
+        for reason, title in res.rejected_title_samples:
+            print(f"    - [{reason}] {title}")
     if res.errors:
         print(f"  Errors ({len(res.errors)}):", file=sys.stderr)
         for err in res.errors:
             print(f"    ! {err}", file=sys.stderr)
 
-    total_added = res.canada_added + res.chile_added
+    total_added = res.canada_added + res.remote_added + res.chile_added
     print(f"\nTotal nuevas vacantes listas en el tracker: {total_added}")
     if total_added > 0:
         print("Para generar los CVs en paralelo ejecuta:")
-        print("  .venv\\Scripts\\python.exe -m job_assistant postular -w 5")
+        if res.canada_added:
+            print("  .venv\\Scripts\\python.exe -m job_assistant postular -w 5")
+        if res.remote_added:
+            print("  .venv\\Scripts\\python.exe -m job_assistant postular --sheet \"Postular Remoto\" -w 5")
         if res.chile_added:
             print("  .venv\\Scripts\\python.exe -m job_assistant postular --sheet \"Postular Chile\" -w 5")
     return 0
@@ -1234,12 +1246,15 @@ def main(argv: list[str] | None = None) -> int:
                       help="Number of concurrent workers (default 1; e.g. -w 5 for fast parallel generation)")
     post.set_defaults(func=cmd_postular)
 
-    search_cmd = sub.add_parser("search", help="Morning search across Government (DND/JobBank), ATS boards, and Chile remote")
-    search_cmd.add_argument("--top-canada", type=int, default=8, help="Max Canadian/Government postings to add (default 8; target 5-8 strong jobs/day)")
+    search_cmd = sub.add_parser("search", help="Morning search across Canada, Remote Global, and Chile remote")
+    search_cmd.add_argument("--top-canada", type=int, default=8, help="Max Canadian postings to add (default 8)")
+    search_cmd.add_argument("--top-remote", type=int, default=5, help="Max Remote Global postings to add (default 5)")
     search_cmd.add_argument("--top-chile", type=int, default=5, help="Max Chilean remote postings to add (default 5)")
     search_cmd.add_argument("--no-jobbank", action="store_true", help="Skip Job Bank / Government search")
     search_cmd.add_argument("--no-boards", action="store_true", help="Skip ATS company boards")
+    search_cmd.add_argument("--no-remote", action="store_true", help="Skip Remote Global track")
     search_cmd.add_argument("--no-chile", action="store_true", help="Skip Chile GetOnBoard search")
+    search_cmd.add_argument("--show-rejected-sample", action="store_true", help="Print 20 sample titles rejected by excluded_title / outside_role_families")
     search_cmd.set_defaults(func=cmd_search)
 
     chile_search = sub.add_parser("chile-search", help="Find 100% remote Chilean postings (GetOnBoard) and log them in Postular")

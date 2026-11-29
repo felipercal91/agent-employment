@@ -190,7 +190,8 @@ def test_new_columns_are_appended_at_the_end() -> None:
     assert fields[:17] == ["link", "company", "role", "location", "language", "notes", "description", "status",
                            "cv_file", "hr_score", "hr_notes", "processed", "fit", "approved", "source", "posted",
                            "master_role"]
-    assert fields[17:] == ["country", "requires_residence", "contract", "salary_clp"]
+    assert fields[17:21] == ["country", "requires_residence", "contract", "salary_clp"]
+    assert fields[21:] == ["salary", "region_allowed", "employment_type", "currency", "market"]
 
 
 def test_old_sheet_gets_the_columns_without_moving_anything(tmp_path: Path) -> None:
@@ -336,6 +337,7 @@ def test_search_filters_and_adds_chile_rows(tmp_path: Path) -> None:
     [row] = getonboard.add_to_tracker(path, result.candidates)
     saved = next(r for r in postular.table(path).rows() if r["_row"] == row)
     assert saved["country"] == "Chile" and saved["status"] == "Nuevo" and saved["source"] == "getonboard"
+    assert saved["market"] == "Chile remote"
     assert saved["contract"] == NOT_STATED and saved["salary_clp"] == NOT_STATED
     assert json.dumps(saved["description"]).count("Trabajo 100% remoto") == 1
 

@@ -727,11 +727,11 @@ def test_audit_updates_sheet_and_writes_report(sheet_path: Path, master: Any, tm
                                                   fix="be specific", quote="Java developer with 12 years")])])
     result = postular.audit_row(saved, path=sheet_path, master=master, reviewer=strict,  # type: ignore[arg-type]
                                 output_dir=tmp_path / "out")
-    assert result.status == postular.STATUS_MANUAL and result.score == 6.0 and not result.passed
+    assert result.status == postular.STATUS_REVIEW and result.score == 6.0 and not result.passed
     report = (result.report or Path()).read_text(encoding="utf-8")
     assert "Auditoría (Claude)" in report and '> "Java developer with 12 years"' in report
     [after] = postular.table(sheet_path).rows()
-    assert after["status"] == postular.STATUS_MANUAL and after["hr_score"] == 6.0
+    assert after["status"] == postular.STATUS_REVIEW and after["hr_score"] == 6.0
     assert after["hr_notes"].startswith("Auditoría Claude 6.0/10:")
 
     lenient = FakeReviewer([review(8)])
