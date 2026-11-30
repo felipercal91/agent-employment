@@ -120,8 +120,9 @@ _LATAM_NEARSHORE_COMPANIES_RE = re.compile(
     re.IGNORECASE,
 )
 _ELIGIBLE_WORLDWIDE_RE = re.compile(
-    r"\b(?:worldwide|anywhere|work\s+from\s+any\s+country|global(?:ly)?\s+remote|remote\s+global|"
-    r"any\s+location|no\s+location\s+restrictions?)\b",
+    r"\b(?:worldwide|everywhere|anywhere\s+globally|anywhere\s+in\s+the\s+world|work\s+from\s+any\s+country|"
+    r"global(?:ly)?\s+remote|remote\s+global|any\s+location|no\s+location\s+restrictions?|"
+    r"anywhere(?!\s+in\s+(?:the\s+)?[A-Za-zÀ-ÿ]))\b",
     re.IGNORECASE,
 )
 
@@ -395,21 +396,63 @@ class RemoteEligibility:
     low_priority: bool = False
 
 
+_US_STATE_OR_CITY_ONLY_RE = re.compile(
+    r"\b(?:new\s+york(?:\s+city)?|nyc|california|texas|florida|illinois|chicago|atlanta|austin|"
+    r"san\s+francisco|seattle|boston|arlington|los\s+angeles|denver|dallas|houston|miami|"
+    r"philadelphia|phoenix|charlotte|minneapolis|detroit|salt\s+lake\s+city|raleigh|nashville|"
+    r"portland|san\s+diego|san\s+jose|new\s+jersey|pennsylvania|ohio|michigan|north\s+carolina|"
+    r"virginia|maryland|massachusetts|washington,?\s*d\.?c\.?|colorado|arizona|minnesota|wisconsin|"
+    r"indiana|missouri|tennessee|oregon|connecticut|utah|nevada)\b"
+    r"|,\s*(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)\b",
+    re.IGNORECASE,
+)
+_SINGLE_NON_CA_COUNTRY_LOC_RE = re.compile(
+    r"\b(?:mexico|m[ée]xico|colombia|bogot[áa]|medell[íi]n|argentina|buenos\s+aires|peru|per[úu]|lima|"
+    r"brazil|brasil|s[ãa]o\s+paulo|curitiba|campinas|costa\s+rica|uruguay|georgia|tbilisi|kutaisi|batumi|"
+    r"india|bangalore|hyderabad|pune|mumbai|kolkata|chennai|united\s+kingdom|\buk\b|england|poland|germany|"
+    r"france|paris|montpellier|portugal|romania|spain|espa[ñn]a|madrid|barcelona|bilbao|philippines|"
+    r"vietnam|nigeria|australia|singapore|hong\s+kong|ireland|netherlands|italy|turkey|ukraine|egypt|"
+    r"south\s+africa|puerto\s+rico)\b",
+    re.IGNORECASE,
+)
+_SINGLE_COUNTRY_LI_HOST_RE = re.compile(
+    r"https?://(?:mx|co|pe|ar|br|fr|es|uk|in|pl|de|pt|ro|au|sg|hk|nl|it|ie)\.linkedin\.com/",
+    re.IGNORECASE,
+)
+_MULTI_COUNTRY_REGION_RE = re.compile(
+    r"\b(?:latam|latin\s+america|south\s+america|central\s+america|americas|north\s+america|"
+    r"worldwide|everywhere|anywhere\s+globally|anywhere\s+in\s+the\s+world|work\s+from\s+any\s+country|"
+    r"global(?:ly)?\s+remote|remote\s+global|any\s+location|no\s+location\s+restrictions?|"
+    r"open\s+internationally|western\s+hemisphere|anywhere(?!\s+in\s+(?:the\s+)?[A-Za-zÀ-ÿ]))\b",
+    re.IGNORECASE,
+)
+_LATAM_MULTI_REGION_RE = re.compile(
+    r"\b(?:americas|latam|latin\s+america|south\s+america|central\s+america|western\s+hemisphere|nearshore)\b",
+    re.IGNORECASE,
+)
+_CHILE_LOC_RE = re.compile(r"\b(?:chile|santiago|valpara[íi]so)\b", re.IGNORECASE)
+
+
 def eligible_remote(posting: Posting) -> RemoteEligibility:
     """Check whether a remote posting is open to a candidate working from Canada or LATAM/worldwide.
 
-    Keeps ONLY if the posting mentions Canada, North America including Canada, USA remote via
-    contractor/EOR (Deel, Remote.com, Oyster), Americas/LATAM (including Mexico, Colombia, Argentina,
-    nearshore companies), worldwide/anywhere/'work from any country', or Spain (low priority, only
-    when EU/Spain residency is NOT required).
-    Drops with reason='outside_remote_eligibility' if US-only/US citizenship/green card,
-    EU/UK/Spain residency or work permit required, single-country restricted outside Canada/Chile,
-    security clearance, or >4h non-Canadian timezone overlap.
+    Rules:
+    - Uses Wellfound's 'Hires remotely in' / 'Remote only in' field as the real allowed region when present.
+    - Parses LinkedIn/GetOnBoard workplace type (remote/hybrid/onsite) and drops hybrid/onsite outside Canada.
+    - Drops postings limited to a US state/city, or a single non-Canadian country (unless that country is Chile
+      and the job is 100% remote).
+    - Drops closed postings ('no longer accepting applications').
     """
+    from job_assistant.cv.jd import extract_wellfound_allowed_region, is_closed_posting, parse_workplace_type
+
     loc = (posting.location or "").strip()
     text = (posting.text or "").strip()
     comp = (posting.company or "").strip()
-    blob = f"{posting.title}\n{loc}\n{text}"
+    url = (posting.url or "").strip()
+
+    wf_region = extract_wellfound_allowed_region(text) or extract_wellfound_allowed_region(loc)
+    effective_loc = wf_region if wf_region else loc
+    blob = f"{posting.title}\n{effective_loc}\n{loc}\n{text}"
 
     # Determine employment type first
     if _EOR_RE.search(blob):
@@ -419,6 +462,10 @@ def eligible_remote(posting: Posting) -> RemoteEligibility:
     else:
         emp_type = "employee"
 
+    # Closed postings
+    if is_closed_posting(blob):
+        return RemoteEligibility(False, "", emp_type, "outside_remote_eligibility")
+
     # Hard disqualifiers
     if _DISQUALIFY_CLEARANCE_RE.search(blob):
         return RemoteEligibility(False, "", emp_type, "outside_remote_eligibility")
@@ -426,42 +473,68 @@ def eligible_remote(posting: Posting) -> RemoteEligibility:
         return RemoteEligibility(False, "", emp_type, "outside_remote_eligibility")
     if _DISQUALIFY_EU_UK_RE.search(blob):
         return RemoteEligibility(False, "", emp_type, "outside_remote_eligibility")
-    if _DISQUALIFY_PORTUGUESE_BRAZIL_RE.search(blob) or "br.linkedin.com" in (posting.url or "") or "fr.linkedin.com" in (posting.url or ""):
+    if _DISQUALIFY_PORTUGUESE_BRAZIL_RE.search(blob) or "br.linkedin.com" in url or "fr.linkedin.com" in url:
         return RemoteEligibility(False, "", emp_type, "outside_remote_eligibility")
     if _DISQUALIFY_SINGLE_COUNTRY_RE.search(blob):
         return RemoteEligibility(False, "", emp_type, "outside_remote_eligibility")
 
+    has_canada = bool(_ELIGIBLE_CANADA_RE.search(effective_loc) or _ELIGIBLE_CANADA_RE.search(text))
+    has_worldwide = bool(_ELIGIBLE_WORLDWIDE_RE.search(effective_loc) or _ELIGIBLE_WORLDWIDE_RE.search(text))
+    has_multi_region = bool(_MULTI_COUNTRY_REGION_RE.search(effective_loc) or _MULTI_COUNTRY_REGION_RE.search(text))
+
+    # Workplace type check: drop hybrid or onsite postings outside Canada
+    wp_type = parse_workplace_type(text, effective_loc)
+    if wp_type in ("hybrid", "onsite") and not has_canada:
+        return RemoteEligibility(False, "", emp_type, "outside_remote_eligibility")
+
+    # Drop postings limited to a US state or US city (in allowed_region / location / inline 'Location: ...')
+    inline_loc_m = re.search(r"\bLocation\s*:\s*([^\n]{3,80})", text)
+    inline_loc = inline_loc_m.group(1) if inline_loc_m else ""
+    if (_US_STATE_OR_CITY_ONLY_RE.search(effective_loc) or _US_STATE_OR_CITY_ONLY_RE.search(inline_loc)) and not (has_canada or has_worldwide):
+        return RemoteEligibility(False, "", emp_type, "outside_remote_eligibility")
+
+    # Exception: Chile 100% remote is eligible
+    is_chile_loc = bool(_CHILE_LOC_RE.search(effective_loc) or "cl.linkedin.com" in url)
+    if is_chile_loc and not has_multi_region and not has_canada:
+        if wp_type in ("hybrid", "onsite"):
+            return RemoteEligibility(False, "", emp_type, "outside_remote_eligibility")
+        return RemoteEligibility(True, "Chile (100% Remote)", emp_type, "ok", market="Chile remote")
+
+    # Drop postings limited to a single non-Canadian country (unless multi-country LATAM/Americas/Worldwide/Canada is stated)
+    if (_SINGLE_NON_CA_COUNTRY_LOC_RE.search(effective_loc) or _SINGLE_COUNTRY_LI_HOST_RE.search(url)) and not (
+        has_multi_region or has_canada or has_worldwide
+    ):
+        return RemoteEligibility(False, "", emp_type, "outside_remote_eligibility")
+
     # Reject explicit non-Canadian timezone requirements (>4h outside UTC-3..UTC-8) unless worldwide/Canada/Americas
     has_non_ca_tz = bool(_NON_CA_TZ_RE.search(blob))
-    has_canada = bool(_ELIGIBLE_CANADA_RE.search(loc) or _ELIGIBLE_CANADA_RE.search(text))
     has_americas = bool(
-        _ELIGIBLE_AMERICAS_LATAM_RE.search(loc)
-        or _ELIGIBLE_AMERICAS_LATAM_RE.search(text)
+        _LATAM_MULTI_REGION_RE.search(effective_loc)
+        or _LATAM_MULTI_REGION_RE.search(text)
         or _LATAM_NEARSHORE_COMPANIES_RE.search(comp)
     )
-    has_worldwide = bool(_ELIGIBLE_WORLDWIDE_RE.search(loc) or _ELIGIBLE_WORLDWIDE_RE.search(text))
     has_eor = bool(_EOR_RE.search(blob))
-    has_spain = bool(_ELIGIBLE_SPAIN_RE.search(loc) or _ELIGIBLE_SPAIN_RE.search(text))
-    has_us = bool(_US_MENTION_RE.search(loc) or _US_MENTION_RE.search(text))
+    has_spain = bool(_ELIGIBLE_SPAIN_RE.search(effective_loc) or _ELIGIBLE_SPAIN_RE.search(text))
+    has_us = bool(_US_MENTION_RE.search(effective_loc) or _US_MENTION_RE.search(text))
 
     if has_non_ca_tz and _TZ_OVERLAP_CONTEXT_RE.search(blob) and not (has_canada or has_americas or has_worldwide):
         return RemoteEligibility(False, "", emp_type, "outside_remote_eligibility")
 
     if has_canada:
         market = "USA remote" if (has_us or has_eor) else "Canada"
-        return RemoteEligibility(True, "Canada / North America", emp_type, "ok", market=market)
+        return RemoteEligibility(True, wf_region or "Canada / North America", emp_type, "ok", market=market)
     if has_us:
-        return RemoteEligibility(True, "USA / North America Remote", emp_type, "ok", market="USA remote")
+        return RemoteEligibility(True, wf_region or "USA / North America Remote", emp_type, "ok", market="USA remote")
     if has_americas:
-        return RemoteEligibility(True, "Americas / LATAM", emp_type, "ok", market="LATAM")
+        return RemoteEligibility(True, wf_region or "Americas / LATAM", emp_type, "ok", market="LATAM")
     if has_worldwide:
-        return RemoteEligibility(True, "Worldwide / Anywhere", emp_type, "ok", market="Global")
+        return RemoteEligibility(True, wf_region or "Worldwide / Anywhere", emp_type, "ok", market="Global")
     if has_eor:
         market = "USA remote" if has_us else "Global"
-        return RemoteEligibility(True, "EOR (Deel/Remote/Oyster)", "EOR", "ok", market=market)
+        return RemoteEligibility(True, wf_region or "EOR (Deel/Remote/Oyster)", "EOR", "ok", market=market)
     if has_spain:
         return RemoteEligibility(
-            True, "Spain (Remote, no EU residency)", emp_type, "ok", market="Global", low_priority=True
+            True, wf_region or "Spain (Remote, no EU residency)", emp_type, "ok", market="Global", low_priority=True
         )
 
     return RemoteEligibility(False, "", emp_type, "outside_remote_eligibility")

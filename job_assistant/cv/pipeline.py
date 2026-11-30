@@ -12,7 +12,7 @@ from job_assistant.agents.hr_reviewer import (
     feedback_lines,
     passes,
 )
-from job_assistant.agents.resume_writer import ResumeWriterAgent
+from job_assistant.agents.resume_writer import ResumeWriterAgent, normalize_headline
 from job_assistant.cv.checks import Finding, near_duplicate_check, run_checks, tailored_body
 from job_assistant.cv.content import ResumeContent, normalize
 from job_assistant.cv.master import CVMaster
@@ -78,6 +78,8 @@ def generate_resume(
     for number in range(1, max_rounds + 1):
         extra = {"role_base": role_base} if role_base is not None else {}
         content = writer.write(jd_text, master, lang, candidate_notes, content, feedback, quebec, **extra)
+        if "—" in content.title or "," in content.title or "|" in content.title:
+            content = content.model_copy(update={"title": normalize_headline(content.title, lang, master=master, role_base=role_base)})
         content, fixes = normalize(content, master, lang)
         if role_base is not None:
             content, _restored = apply_role_structure(content, master, lang, role_base.role)

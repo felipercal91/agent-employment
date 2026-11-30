@@ -34,7 +34,8 @@ _ENGLISH_WORDS = re.compile(
     re.IGNORECASE,
 )
 _SPANISH_WORDS = re.compile(
-    r"\b(buscamos|requisitos|experiencia|conocimientos|desarrollador|analista|remoto|"
+    r"\b(buscamos|requisitos|experiencia|conocimientos|desarrollador(?:a)?|ingeniero(?:a)?|analista|"
+    r"consultor(?:a)?|especialista|remoto|microservicios|"
     r"contrato|beneficios|funciones|empresa|equipo|trabajo|sistemas|datos|soporte|"
     r"calidad|pruebas|proyectos|vacante|postular|nosotros|habilidades|puesto|cargo)\b",
     re.IGNORECASE,
@@ -57,7 +58,15 @@ def is_french_text(text: str) -> bool:
 def is_spanish_text(text: str) -> bool:
     es = len(_SPANISH_WORDS.findall(text))
     en = len(_ENGLISH_WORDS.findall(text))
-    return es >= 5 and es > en
+    return (es >= 5 and es > en) or (es >= 2 and en <= 1 and es > en)
+
+
+def is_english_text(text: str) -> bool:
+    """True when the posting text is written in English rather than Spanish or French."""
+    en = len(_ENGLISH_WORDS.findall(text))
+    es = len(_SPANISH_WORDS.findall(text))
+    fr = len(_FRENCH_WORDS.findall(text))
+    return en >= 4 and en > es and en >= fr
 
 
 def detect_market(posting_text: str, location: str = "", company: str = "") -> Market:

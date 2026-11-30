@@ -271,6 +271,20 @@ def spring_boot_version_qualifier(content: ResumeContent) -> list[str]:
     return sorted({m.group(0) for m in _SPRING_BOOT_VER_RE.finditer(content.all_text())})
 
 
+def spring_boot_tenure_overstatement(content: ResumeContent) -> list[str]:
+    """Flag any sentence in the summary or bullets that attaches '13+ years' to Spring Boot without stating '5 years'."""
+    flagged: list[str] = []
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", content.summary):
+        if re.search(r"\b13\+?\s*(?:years|yrs|años|ans)\b", sentence, re.I) and re.search(r"\bSpring\s+Boot\b", sentence, re.I):
+            has_5yr = bool(
+                re.search(r"\b5\+?\s*(?:years|yrs|años|ans)\b[^.]{0,60}\bSpring\s+Boot\b", sentence, re.I)
+                or re.search(r"\bSpring\s+Boot\b[^.]{0,40}\b5\+?\s*(?:years|yrs|años|ans)\b", sentence, re.I)
+            )
+            if not has_5yr:
+                flagged.append(sentence.strip())
+    return flagged
+
+
 _HEADLINE_SENIORITY_CODE_RE = re.compile(
     r"\b(?:pl|ssr|semi[- ]?senior|jr|sr\.?)\b|\((?:[^)]*\b(?:pl|sr|jr|ssr|spec)\b[^)]*)\)",
     re.IGNORECASE,
@@ -306,7 +320,7 @@ def dirty_headline_patterns(content: ResumeContent, lang: Language) -> list[str]
         problems.append(f"gender marker in headline ('{title}')")
     if "," in title or "|" in title or re.search(r"\s+[-–—]\s+|[A-Za-z][-–—]\s+[A-Za-z]", title):
         problems.append(f"team/department or delimiter in headline ('{title}')")
-    if _HEADLINE_TRAILING_SENIOR_RE.search(title):
+    if lang == "en" and _HEADLINE_TRAILING_SENIOR_RE.search(title):
         problems.append(f"'Senior' at end of headline ('{title}')")
     if lang == "en" and _HEADLINE_FOREIGN_IN_EN_RE.search(title):
         problems.append(f"non-English headline in English resume ('{title}')")
@@ -463,34 +477,48 @@ def mixed_profile(content: ResumeContent) -> list[str]:
 
 
 def tailored_body(content: ResumeContent) -> str:
-    """Normalized tailorable text (summary + competencies + bullets) used for similarity checks."""
+    """Normalized tailorable text (summary + competencies + bullets, excluding headline) used for similarity checks."""
     parts = [content.summary, *content.competencies, *(b.text() for j in content.experience for b in j.bullets)]
     return re.sub(r"\s+", " ", " ".join(parts)).strip().lower()
 
 
+def _to_body_text(val: ResumeContent | str) -> str:
+    if isinstance(val, ResumeContent):
+        return tailored_body(val)
+    s = (val or "").strip()
+    if s.startswith("{") and '"summary"' in s:
+        try:
+            return tailored_body(ResumeContent.model_validate_json(s))
+        except Exception:
+            pass
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
 def near_duplicate_check(
     content: ResumeContent,
-    master_text: str = "",
-    sibling_texts: list[tuple[str, str]] | None = None,
+    master_text: ResumeContent | str = "",
+    sibling_texts: list[tuple[str, ResumeContent | str]] | None = None,
     threshold: float = 0.88,
 ) -> list[str]:
-    """Flag CVs that are identical or near-identical to the role master or another CV generated today."""
+    """Flag CVs whose body (summary + competencies + bullets, ignoring headline) is >= 88% identical
+    to the role master or to another CV generated on the same day."""
     current = tailored_body(content)
     if not current:
         return []
     problems: list[str] = []
     if master_text:
-        norm_master = re.sub(r"\s+", " ", master_text).strip().lower()
-        ratio = difflib.SequenceMatcher(None, current, norm_master).ratio()
-        if ratio >= threshold:
-            problems.append(f"CV is {ratio:.0%} identical to the role master (threshold {threshold:.0%})")
+        norm_master = _to_body_text(master_text)
+        if norm_master:
+            ratio = difflib.SequenceMatcher(None, current, norm_master).ratio()
+            if ratio >= threshold:
+                problems.append(f"CV body is {ratio:.0%} identical to the role master (threshold {threshold:.0%})")
     for label, sib in (sibling_texts or []):
-        norm_sib = re.sub(r"\s+", " ", sib).strip().lower()
+        norm_sib = _to_body_text(sib)
         if not norm_sib:
             continue
         ratio = difflib.SequenceMatcher(None, current, norm_sib).ratio()
         if ratio >= threshold:
-            problems.append(f"CV is {ratio:.0%} identical to same-day CV '{label}' (threshold {threshold:.0%})")
+            problems.append(f"CV body is {ratio:.0%} identical to same-day CV '{label}' (threshold {threshold:.0%})")
             break
     return problems
 
@@ -575,6 +603,10 @@ def run_checks(
     if sb_ver:
         findings.append(Finding("blocker", f"Spring Boot version parenthetical found: {', '.join(sb_ver)}",
                                 "Remove '(latest versions)' / '(últimas versiones)' after Spring Boot."))
+    sb_tenure = spring_boot_tenure_overstatement(content)
+    if sb_tenure:
+        findings.append(Finding("blocker", f"Summary attaches 13+ years of tenure to Spring Boot: {', '.join(sb_tenure)}",
+                                "State '13+ years in software engineering / insurance technology' and '5 years with Spring Boot'."))
     bad_headline = dirty_headline_patterns(content, lang)
     if bad_headline:
         findings.append(Finding("blocker", f"Unnormalized headline: {', '.join(bad_headline)}",

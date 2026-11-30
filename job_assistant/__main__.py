@@ -1022,7 +1022,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     folders = [f for day in days if day.is_dir() for f in sorted(day.iterdir()) if f.is_dir()]
     # Chilean resumes live one level down, in <day>/Chile/<Company>_<Role>/.
     folders = [g for f in folders for g in (sorted(p for p in f.iterdir() if p.is_dir()) if f.name == "Chile" else [f])]
-    verdicts = [v for v in (verify_folder(f, master, roles) for f in folders) if v is not None]
+    verdicts = [v for v in (verify_folder(f, master, roles, require_hr_review=True) for f in folders) if v is not None]
     if not verdicts:
         print("No resumes found to verify.", file=sys.stderr)
         return 2

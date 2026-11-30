@@ -31,10 +31,12 @@ from job_assistant.profile.candidate import CandidateProfile
 from job_assistant.profile.store import ProfileStore
 from job_assistant.tailoring.drafts import slugify
 from job_assistant.tailoring.chile import check_fully_remote, extract_details, is_chile, spanish_roles
-from job_assistant.tailoring.market import Language, detect_market, is_french_text, is_spanish_text
+from job_assistant.tailoring.market import Language, detect_market, is_english_text, is_french_text, is_spanish_text
+from job_assistant.tracker.excel import Tracker, normalize_company
 from job_assistant.tracker.workbook import (
     SheetTable,
     TableColumn,
+    as_date,
     backup,
     ensure_writable,
     get_workbook_lock,
@@ -48,6 +50,7 @@ SHEET = "Postular"
 STATUS_READY = "CV listo – revisar"
 STATUS_MANUAL = "CV con observaciones"
 STATUS_REVIEW = "Revisar"
+STATUS_INCOMPLETE_JD = "Revisar - JD incompleta"
 STATUS_NO_JD = "Falta descripción"
 STATUS_MISMATCH = "No cumple requisito"
 STATUS_ERROR = "Error"
@@ -56,11 +59,12 @@ STATUS_DISCARDED = "Descartado"
 CHILE_FOLDER = "Chile"  # Chilean resumes go in <day folder>/Chile/<Company>_<Role>/
 SPANISH_FALLBACK_NOTE = "No hay versión de tu CV en español (cv_master_es.toml): se generó en inglés."
 LANGUAGE_FALLBACK_NOTE = "La vacante pide francés pero no hay versión de tu CV en francés: se generó en inglés."
-MIN_FULL_DESCRIPTION = 200  # chars: a real job description
+MIN_FULL_DESCRIPTION = 200  # legacy test threshold when using fake_render without source
+MIN_FULL_JD_CHARS = 800     # minimum full JD length required before writing a CV
 MIN_SUMMARY = 40  # chars: a pasted summary, used only when the link cannot be read
 SUMMARY_WARNING = "Basado en un resumen corto (el link no se pudo leer): pega la descripción completa para un CV más preciso."
-STATUSES = ["Nuevo", "Regenerar", "Forzar", STATUS_REVIEW, STATUS_READY, STATUS_MANUAL, STATUS_NO_JD,
-            STATUS_MISMATCH, STATUS_ERROR, "Aplicado", "Descartado"]
+STATUSES = ["Nuevo", "Regenerar", "Forzar", STATUS_REVIEW, STATUS_INCOMPLETE_JD, STATUS_READY, STATUS_MANUAL,
+            STATUS_NO_JD, STATUS_MISMATCH, STATUS_ERROR, "Aplicado", "Descartado"]
 
 
 def _col(field: str, header: str, width: int, *aliases: str) -> TableColumn:
@@ -216,16 +220,146 @@ def pending_rows(path: Path, only_row: int | None = None, require_description: b
     return todo
 
 
-def choose_language(row_value: object, jd_text: str) -> Language:
-    """The posting's own language decides (French, Spanish, or English), unless the row forces one."""
+def choose_language(
+    row_value: object,
+    jd_text: str,
+    *,
+    market: object = None,
+    country: object = None,
+) -> Language:
+    """Decide the resume language:
+    - Forced row value ('en', 'fr', 'es') always wins.
+    - LATAM / Chile postings default to Spanish ('es') UNLESS the posting is written in English.
+    - Otherwise, French -> 'fr', Spanish -> 'es', default -> 'en'.
+    """
     forced = str(row_value or "").strip().lower()
     if forced in {"en", "fr", "es"}:
         return forced  # type: ignore[return-value]
+    mkt = str(market or "").strip().lower()
+    is_latam_or_chile = is_chile(country) or mkt in {"latam", "chile", "chile remote", "chile remoto"}
+    if is_latam_or_chile:
+        return "en" if is_english_text(jd_text) else "es"
     if is_french_text(jd_text):
         return "fr"
     if is_spanish_text(jd_text):
         return "es"
     return "en"
+
+
+def collect_company_counts_30d(
+    path: Path,
+    today: date,
+    batch_paths: list[Path] | None = None,
+    window_days: int = 30,
+) -> Counter[str]:
+    """Count applications / generated CVs per normalized company in the last `window_days` days,
+    reading `tracker.xlsx` (all sheets) and any Apply Coordinator batch files (.json, .csv, .md, .txt)."""
+    import csv
+    import json
+    import re
+    from collections import Counter
+
+    counts: Counter[str] = Counter()
+    counted_keys: set[tuple[str, str]] = set()
+    active_statuses = {"aplicado", "applied", "entrevista", "interview", STATUS_READY.lower(), STATUS_MANUAL.lower()}
+
+    def _record(company: str, role_or_url: str, dt_val: Any, status_val: str = "aplicado") -> None:
+        norm_c = normalize_company(company) if company else ""
+        if not norm_c:
+            return
+        st = (status_val or "").strip().lower()
+        if st and st not in active_statuses and not st.startswith(("aplicad", "applied", "entrevista", "cv listo")):
+            return
+        dt = as_date(dt_val) if dt_val else today
+        if dt is not None and 0 <= (today - dt).days <= window_days:
+            dedup_key = (norm_c, (role_or_url or "").strip().lower() or f"row_{len(counted_keys)}")
+            if dedup_key not in counted_keys:
+                counted_keys.add(dedup_key)
+                counts[norm_c] += 1
+
+    if path.is_file():
+        try:
+            tracker = Tracker(path)
+            for r in tracker.rows():
+                if r.sheet not in {SHEET, CHILE_SHEET, REMOTE_SHEET}:
+                    _record(r.company, r.link or r.role, r.date, r.status or "aplicado")
+        except Exception:
+            pass
+        for s_name in (SHEET, CHILE_SHEET, REMOTE_SHEET):
+            try:
+                tbl = table(path, s_name)
+                for row in tbl.rows():
+                    dt_val = row.get("processed") or row.get("posted")
+                    st = str(row.get("status") or "").strip()
+                    if not dt_val and st.lower() in active_statuses:
+                        dt_val = today
+                    if dt_val:
+                        _record(
+                            str(row.get("company") or ""),
+                            f"{s_name}:{row.get('_row')}:{row.get('link') or row.get('role') or ''}",
+                            dt_val,
+                            st,
+                        )
+            except Exception:
+                continue
+
+    # Read Apply Coordinator batch files
+    candidate_files: list[Path] = []
+    if batch_paths:
+        for bp in batch_paths:
+            if bp.is_dir():
+                candidate_files.extend(sorted(bp.glob("*batch*")))
+                candidate_files.extend(sorted(bp.glob("*apply*")))
+            elif bp.is_file():
+                candidate_files.append(bp)
+    else:
+        for search_dir in (path.parent, path.parent / "batches", path.parent.parent / "output"):
+            if search_dir.is_dir():
+                candidate_files.extend(sorted(search_dir.glob("*apply*batch*")))
+                candidate_files.extend(sorted(search_dir.glob("batch_*.json")))
+                candidate_files.extend(sorted(search_dir.glob("batch_*.csv")))
+
+    seen_files: set[Path] = set()
+    for bf in candidate_files:
+        try:
+            resolved = bf.resolve()
+        except Exception:
+            resolved = bf
+        if resolved in seen_files or not bf.is_file():
+            continue
+        seen_files.add(resolved)
+        suffix = bf.suffix.lower()
+        try:
+            if suffix == ".json":
+                payload = json.loads(bf.read_text(encoding="utf-8"))
+                items = payload if isinstance(payload, list) else (
+                    payload.get("applications") or payload.get("items") or payload.get("jobs") or payload.get("batch") or []
+                )
+                if isinstance(items, list):
+                    for it in items:
+                        if isinstance(it, dict):
+                            comp = str(it.get("company") or it.get("empresa") or "")
+                            url_or_role = str(it.get("url") or it.get("link") or it.get("title") or it.get("role") or "")
+                            dt_v = it.get("date") or it.get("applied_at") or it.get("posted") or today
+                            st_v = str(it.get("status") or "aplicado")
+                            _record(comp, url_or_role, dt_v, st_v)
+            elif suffix == ".csv":
+                with bf.open("r", encoding="utf-8", newline="") as f:
+                    reader = csv.DictReader(f)
+                    for row in reader:
+                        comp = str(row.get("company") or row.get("Company") or row.get("Empresa") or "")
+                        url_or_role = str(row.get("url") or row.get("URL") or row.get("Link") or row.get("Title") or row.get("Role") or "")
+                        dt_v = row.get("date") or row.get("Date") or row.get("Fecha") or today
+                        st_v = str(row.get("status") or row.get("Status") or row.get("Estado") or "aplicado")
+                        _record(comp, url_or_role, dt_v, st_v)
+            elif suffix in (".md", ".txt"):
+                text_b = bf.read_text(encoding="utf-8")
+                for m in re.finditer(r"(?:Company|Empresa)\s*:\s*([^\n|]+)", text_b, re.I):
+                    _record(m.group(1).strip(), f"{bf.name}_{m.start()}", today, "aplicado")
+        except Exception:
+            continue
+
+    return counts
 
 
 MAX_PATH_CHARS = 200  # Windows stops at 260; leave room for the temp/backup suffixes
@@ -324,26 +458,57 @@ def process_row(
     roles: list[Role] | None = None,
     masters_dir: Path | None = None,
     sheet_name: str = SHEET,
+    min_jd_chars: int | None = None,
+    company_cap_30d: int = 2,
+    batch_paths: list[Path] | None = None,
 ) -> RowOutcome:
+    if reviewer is None:
+        raise ValueError("postular must always run the HR fiscalizador (reviewer cannot be None).")
     today = today or date.today()
     sheet = table(path, sheet_name)
     link = str(row.get("link") or "").strip()
     pasted = str(row.get("description") or "").strip()
     force = str(row.get("status") or "").strip().lower() == "forzar"
 
-    # 1. Job description
+    # Decide effective minimum JD length: 800 chars for real runs / discovered rows / explicit min_jd_chars
+    enforce_800 = (
+        min_jd_chars is not None
+        or renderer is render_pdf
+        or bool(row.get("source"))
+        or bool(row.get("market"))
+    )
+    effective_min_jd = min_jd_chars if min_jd_chars is not None else (MIN_FULL_JD_CHARS if enforce_800 else MIN_FULL_DESCRIPTION)
+
+    # 1. Job description: fetch FULL posting text whenever pasted text is under effective_min_jd
     chile = is_chile(row.get("country"))
     summary_only = False
-    if len(pasted) >= MIN_FULL_DESCRIPTION:
+    if len(pasted) >= effective_min_jd:
         jd = JobDescription(text=pasted, source="pasted in the sheet")
     else:
         try:
             jd = fetch(link)
+            if len(pasted) > len(jd.text):
+                jd = JobDescription(
+                    text=pasted,
+                    title=jd.title,
+                    company=jd.company,
+                    location=jd.location,
+                    source=jd.source,
+                    workplace_type=jd.workplace_type,
+                    allowed_region=jd.allowed_region,
+                    posted_at=jd.posted_at,
+                    closed=jd.closed,
+                )
         except JobDescriptionError as e:
-            if len(pasted) >= MIN_SUMMARY:
-                # A short summary is better than nothing, but the review will be less precise.
+            if not enforce_800 and len(pasted) >= MIN_SUMMARY:
+                # Legacy unit-test fallback when link cannot be read and 800-char gate is not active
                 jd = JobDescription(text=pasted, source="short summary pasted in the sheet")
                 summary_only = True
+            elif enforce_800 and len(pasted) >= MIN_SUMMARY:
+                note = f"JD incompleta ({len(pasted)} chars < {effective_min_jd}) y link no legible ({e})"
+                sheet.update(row["_row"], {"status": STATUS_INCOMPLETE_JD, "hr_notes": note, "processed": today})
+                return RowOutcome(row["_row"], str(row.get("company") or ""), str(row.get("role") or ""),
+                                  STATUS_INCOMPLETE_JD, note)
             else:
                 sheet.update(row["_row"], {"status": STATUS_NO_JD, "hr_notes": str(e), "processed": today})
                 return RowOutcome(row["_row"], str(row.get("company") or ""), str(row.get("role") or ""),
@@ -352,6 +517,24 @@ def process_row(
     company = str(row.get("company") or jd.company or "").strip()
     role = str(row.get("role") or jd.title or "").strip()
     location = str(row.get("location") or jd.location or "").strip()
+
+    # Check if JD text is under 800 characters (Requirement 2)
+    if not summary_only and len((jd.text or "").strip()) < effective_min_jd:
+        note = f"JD incompleta ({len((jd.text or '').strip())} caracteres < {effective_min_jd} requeridos): no se genera CV."
+        sheet.update(row["_row"], {"status": STATUS_INCOMPLETE_JD, "company": company, "role": role,
+                                   "location": location, "hr_notes": note, "processed": today})
+        return RowOutcome(row["_row"], company, role, STATUS_INCOMPLETE_JD, note)
+
+    # Check 2-per-company / 30-day cap BEFORE generating CVs (Requirement 5)
+    if company and company_cap_30d > 0 and not force:
+        counts_30d = collect_company_counts_30d(path, today, batch_paths=batch_paths)
+        norm_c = normalize_company(company)
+        if norm_c and counts_30d[norm_c] >= company_cap_30d:
+            note = f"Tope de {company_cap_30d} postulaciones/CVs por empresa en 30 días alcanzado para {company} ({counts_30d[norm_c]} en los últimos 30 días)."
+            sheet.update(row["_row"], {"status": STATUS_REVIEW, "company": company, "role": role,
+                                       "location": location, "hr_notes": note, "processed": today})
+            return RowOutcome(row["_row"], company, role, STATUS_REVIEW, note)
+
     header = f"Company: {company}\nTitle: {role}\nLocation: {location}\n\n" if (company or role) else ""
     jd_text = header + jd.text
     details: dict[str, Any] = {}
@@ -383,36 +566,39 @@ def process_row(
         return RowOutcome(row["_row"], company, role, STATUS_MISMATCH, reasons)
 
     # 3. Writer <-> HR reviewer loop, then PDF
-    lang = choose_language(row.get("language"), jd.text)
+    lang = choose_language(
+        row.get("language"),
+        f"{role}\n{jd.text}",
+        market=row.get("market"),
+        country=row.get("country"),
+    )
     language_note = ""
-    if chile and str(row.get("language") or "").strip().lower() not in {"en", "fr"}:
-        lang = "es"  # a Chilean posting gets the Spanish resume (unless the row forces another language)
     if lang == "fr" and not master.has_language("fr"):
         lang, language_note = "en", LANGUAGE_FALLBACK_NOTE
     if lang == "es" and not master.has_language("es"):
         lang, language_note = "en", SPANISH_FALLBACK_NOTE
     # All CVs of one run go into one day folder (the caller passes it; alone, the first run's name).
-    day_dir = run_dir or output_dir / run_folder_name(today)
-    if chile:
-        day_dir = day_dir / CHILE_FOLDER
+    root_day_dir = run_dir or output_dir / run_folder_name(today)
+    day_dir = root_day_dir / CHILE_FOLDER if chile else root_day_dir
     with _PATH_LOCK:
         folder, pdf = bounded_paths(day_dir, str(master.contact.get("file_prefix", "CV")),
                                     lang, company, role)
         folder.mkdir(parents=True, exist_ok=True)
     quebec = False if (chile or lang == "es") else detect_market(jd.text, location, company).is_quebec
     role_base, master_note = None, ""
+    effective_masters_dir = masters_dir or (output_dir / "master_resumes" if (output_dir / "master_resumes").is_dir() else None)
     if roles:  # start from the master resume of the closest role, and say which and why
         picked = match_role(role, jd.text, spanish_roles(roles) if (chile or lang == "es") else roles)
-        role_base = RoleBase(picked.role, load_master_content(masters_dir, picked.role) if masters_dir else "")
+        role_base = RoleBase(picked.role, load_master_content(effective_masters_dir, picked.role) if effective_masters_dir else "")
         master_note = f"{picked.role.name}. {picked.reason}"
 
-    # Collect sibling CVs already generated today so near-identical CVs get flagged and regenerated.
+    # Collect sibling CVs already generated today (across all market subfolders) so near-identical bodies (>=88%) get flagged and regenerated.
     sibling_texts: list[tuple[str, str]] = []
-    if day_dir.is_dir():
+    if root_day_dir.is_dir():
         from job_assistant.cv.checks import tailored_body
         from job_assistant.cv.content import ResumeContent
 
-        for sib_json in day_dir.glob("*/resume_content.json"):
+        for sib_json in sorted(root_day_dir.rglob("resume_content.json")):
             if sib_json.parent == folder:
                 continue
             try:

@@ -315,6 +315,7 @@ class SearchResult:
 def _collect_tracker_history(
     path: Path,
     today: date,
+    batch_paths: list[Path] | None = None,
 ) -> tuple[set[str], set[tuple[str, str]], Counter[str], set[str]]:
     """Return (existing_urls, existing_keys, recent_company_counts_30d, rejected_companies_90d)."""
     existing_urls: set[str] = set()
@@ -344,7 +345,7 @@ def _collect_tracker_history(
         for row in tracker.rows():
             _inspect_row(row.link, row.company, row.role, row.status, row.date)
 
-        for sheet_name in (postular.SHEET, postular.CHILE_SHEET):
+        for sheet_name in (postular.SHEET, postular.CHILE_SHEET, postular.REMOTE_SHEET):
             try:
                 table = postular.table(path, sheet_name)
                 for row in table.rows():
@@ -358,6 +359,12 @@ def _collect_tracker_history(
                     )
             except Exception:
                 continue
+
+    # Merge Apply Coordinator batch files into the 30-day company counts
+    batch_counts = postular.collect_company_counts_30d(path, today, batch_paths=batch_paths, window_days=COMPANY_CAP_WINDOW_DAYS)
+    for norm_c, cnt in batch_counts.items():
+        if cnt > recent_30d[norm_c]:
+            recent_30d[norm_c] = cnt
 
     return existing_urls, existing_keys, recent_30d, rejected_90d
 
@@ -473,6 +480,11 @@ def run_unified_search(
 
         if CLEARANCE_EXCLUDE_REGEX.search(blob):
             result.record_filtered("clearance_or_citizenship")
+            continue
+
+        from job_assistant.cv.jd import is_closed_posting
+        if is_closed_posting(blob):
+            result.record_filtered("closed_posting")
             continue
 
         # Exclude postings older than max_age_days (default 14)

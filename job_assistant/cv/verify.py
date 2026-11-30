@@ -110,20 +110,84 @@ def _field(header: str, key: str) -> str:
     return m.group(1).strip() if m else ""
 
 
-def verify_folder(folder: Path, master: CVMaster, roles: list[Role] | None = None) -> Verdict | None:
-    """Verify one posting folder (PDF + resume_content.json + job_description.txt); None if it has no resume."""
+def verify_folder(
+    folder: Path,
+    master: CVMaster,
+    roles: list[Role] | None = None,
+    require_hr_review: bool = False,
+) -> Verdict | None:
+    """Verify one posting folder (PDF + resume_content.json + job_description.txt + revision_hr.md);
+    None if it has no resume. Dry runs without revision_hr.md never pass as verified."""
+    from job_assistant.cv.checks import near_duplicate_check, tailored_body
+
     pdfs = sorted(folder.glob("*.pdf"))
     content_file, jd_file = folder / "resume_content.json", folder / "job_description.txt"
+    review_md, review_json = folder / "revision_hr.md", folder / "hr_review.json"
     if not (pdfs and content_file.is_file() and jd_file.is_file()):
         return None
     pdf = pdfs[0]
     content = ResumeContent.model_validate(json.loads(content_file.read_text(encoding="utf-8")))
     jd_text = jd_file.read_text(encoding="utf-8").split("\n\n", 1)[-1]
     lang: Language = "es" if "_CV_ES_" in pdf.name else "fr" if "_CV_" in pdf.name else "en"
-    return verify_resume(
+    verdict = verify_resume(
         folder.name, content, lang, jd_text, page_count(pdf), pdf_text(pdf), master, roles,
         title=_field(jd_text, "Title"), location=_field(jd_text, "Location"), company=_field(jd_text, "Company"),
     )
+    # 1. Dry runs without revision_hr.md must never produce 'verified' (PASS) CVs
+    is_dry_folder = "dry" in str(folder).lower()
+    if (require_hr_review or is_dry_folder) and (not review_md.is_file() or review_md.stat().st_size == 0):
+        verdict.issues.append(
+            Finding(
+                "blocker",
+                "Missing revision_hr.md from HR fiscalizador (dry runs cannot produce verified CVs).",
+                "Always run the HR fiscalizador via postular and write revision_hr.md.",
+            )
+        )
+    elif review_json.is_file():
+        try:
+            hr_data = json.loads(review_json.read_text(encoding="utf-8"))
+            scores = hr_data.get("scores") or {}
+            vals = [
+                float(scores[k])
+                for k in ("requirements_coverage", "truthfulness", "human_tone", "clarity", "ats_keywords")
+                if k in scores
+            ]
+            if vals:
+                avg = round(sum(vals) / len(vals), 1)
+                if avg < 7.0:
+                    verdict.issues.append(
+                        Finding(
+                            "major",
+                            f"HR fiscalizador score is {avg}/10 (below 7.0 required for 'CV listo – revisar').",
+                            "Keep status as 'Revisar' until HR score >= 7.0.",
+                        )
+                    )
+        except Exception:
+            pass
+
+    # 2. Near-duplicate check (>= 88%) against same-day sibling CVs (comparing body, not headline)
+    day_root = folder.parent.parent if folder.parent.name == "Chile" else folder.parent
+    sibling_texts: list[tuple[str, str]] = []
+    if day_root.is_dir():
+        for sib_file in sorted(day_root.rglob("resume_content.json")):
+            if sib_file.parent == folder:
+                continue
+            try:
+                sib_c = ResumeContent.model_validate_json(sib_file.read_text(encoding="utf-8"))
+                sibling_texts.append((sib_file.parent.name, tailored_body(sib_c)))
+            except Exception:
+                continue
+    for dup_msg in near_duplicate_check(content, sibling_texts=sibling_texts):
+        verdict.issues.append(Finding("blocker", dup_msg, "Tailor the CV body specifically to this posting."))
+
+    verdict.status = (
+        FAIL
+        if any(i.severity == "blocker" for i in verdict.issues)
+        else REVIEW
+        if any(i.severity == "major" for i in verdict.issues)
+        else PASS
+    )
+    return verdict
 
 
 def render_verification(verdicts: list[Verdict]) -> str:

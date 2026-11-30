@@ -175,6 +175,9 @@ def _parse_linkedin_cards(html: str, work_mode_label: str, source_tag: str) -> l
         title = html_to_text(m.group(2)).strip()
         company = html_to_text(m.group(3)).strip()
         loc = html_to_text(m.group(4)).strip() or LINKEDIN_TORONTO_LOCATION
+        tail = html[m.end(): m.end() + 450]
+        m_dt = re.search(r'<time[^>]+datetime="(\d{4}-\d{2}-\d{2})"', tail, re.I)
+        posted_at = m_dt.group(1) if m_dt else ""
         out.append(Posting(
             source=source_tag,
             company=company,
@@ -182,6 +185,7 @@ def _parse_linkedin_cards(html: str, work_mode_label: str, source_tag: str) -> l
             location=f"{loc} ({work_mode_label})",
             url=url,
             text=f"{title} at {company} ({loc}, {work_mode_label}).",
+            posted_at=posted_at,
         ))
     return out
 

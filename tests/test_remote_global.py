@@ -891,3 +891,366 @@ def test_non_java_profile_independence(tmp_path: Path) -> None:
     )
     assert fit.score >= 75
 
+
+def test_fix_1_hr_fiscalizador_mandatory_and_dry_run_never_verified(tmp_path: Path) -> None:
+    """1. postular must ALWAYS run the HR fiscalizador and write revision_hr.md per CV;
+    dry runs without revision_hr.md must never produce 'verified' (PASS) CVs. Only HR >= 7 -> 'CV listo – revisar'."""
+    import json
+    from datetime import date
+    from job_assistant.cv.master import load_master
+    from job_assistant.cv.verify import FAIL, REVIEW, verify_folder
+    from tests.test_cv import EXAMPLES, JD, PROFILE, FakeRequirements, FakeReviewer, FakeWriter, content, fake_render, review
+
+    (tmp_path / "cv_master.toml").write_bytes((EXAMPLES / "cv_master.example.toml").read_bytes())
+    master = load_master(tmp_path, allow_example=True)
+    xlsx = create_tracker_template(tmp_path / "tracker.xlsx")
+    postular.ensure_sheet(xlsx)
+
+    full_jd = JD * 3  # > 800 chars
+    postular.table(xlsx).append({"link": "https://job-boards.greenhouse.io/acme/jobs/1", "company": "Acme", "role": "Java Dev"})
+    [row1] = postular.pending_rows(xlsx)
+
+    # Calling process_row without HR reviewer must raise ValueError
+    with pytest.raises(ValueError, match="HR fiscalizador"):
+        postular.process_row(
+            row1, path=xlsx, master=master, profile=PROFILE,
+            requirements=FakeRequirements(),  # type: ignore[arg-type]
+            writer=FakeWriter([content()]),  # type: ignore[arg-type]
+            reviewer=None,  # type: ignore[arg-type]
+            output_dir=tmp_path / "out",
+            fetch=lambda u: postular.JobDescription(text=full_jd, title="Java Dev"),
+            renderer=fake_render, today=date(2026, 11, 30), min_jd_chars=800,
+        )
+
+    # HR score < 7 (e.g. 6.0) -> status must be "Revisar", never "CV listo – revisar", and revision_hr.md must exist
+    out_low = postular.process_row(
+        row1, path=xlsx, master=master, profile=PROFILE,
+        requirements=FakeRequirements(),  # type: ignore[arg-type]
+        writer=FakeWriter([content()]),  # type: ignore[arg-type]
+        reviewer=FakeReviewer([review(6)]),  # type: ignore[arg-type]
+        output_dir=tmp_path / "out_low",
+        fetch=lambda u: postular.JobDescription(text=full_jd, title="Java Dev"),
+        renderer=fake_render, today=date(2026, 11, 30), min_jd_chars=800,
+    )
+    assert out_low.status == postular.STATUS_REVIEW
+    assert out_low.cv_path is not None and (out_low.cv_path.parent / "revision_hr.md").is_file()
+
+    # HR score >= 7 (e.g. 9.0) -> status is "CV listo – revisar" and revision_hr.md is written
+    postular.table(xlsx).append({"link": "https://job-boards.greenhouse.io/beta/jobs/2", "company": "Beta", "role": "Java Dev"})
+    [row2] = postular.pending_rows(xlsx)
+    out_ok = postular.process_row(
+        row2, path=xlsx, master=master, profile=PROFILE,
+        requirements=FakeRequirements(),  # type: ignore[arg-type]
+        writer=FakeWriter([content()]),  # type: ignore[arg-type]
+        reviewer=FakeReviewer([review(9)]),  # type: ignore[arg-type]
+        output_dir=tmp_path / "out_ok",
+        fetch=lambda u: postular.JobDescription(text=full_jd, title="Java Dev"),
+        renderer=fake_render, today=date(2026, 11, 30), min_jd_chars=800,
+    )
+    assert out_ok.status == postular.STATUS_READY
+    assert out_ok.cv_path is not None and (out_ok.cv_path.parent / "revision_hr.md").is_file()
+
+    # Dry-run folder without revision_hr.md must FAIL verify_folder (never PASS as verified)
+    dry_folder = tmp_path / "dry_folder"
+    dry_folder.mkdir()
+    (dry_folder / "resume_content.json").write_text(content().model_dump_json(), encoding="utf-8")
+    (dry_folder / "job_description.txt").write_text(f"https://x\n\n{full_jd}", encoding="utf-8")
+    import job_assistant.cv.verify as vmod
+    orig_page_count, orig_pdf_text = vmod.page_count, vmod.pdf_text
+    try:
+        vmod.page_count = lambda p: 2  # type: ignore[assignment]
+        vmod.pdf_text = lambda p: "ALEX SAMPLE\nSenior Java Developer\nalex@example.com | (000) 000-0000\nPermanent Resident\nPROFESSIONAL SUMMARY\n"  # type: ignore[assignment]
+        (dry_folder / "Alex_Sample_Resume_Acme_Dev.pdf").write_bytes(b"%PDF-1.4")
+        verdict_no_hr = verify_folder(dry_folder, master)
+        assert verdict_no_hr is not None and verdict_no_hr.status == FAIL
+        assert any("revision_hr.md" in i.problem for i in verdict_no_hr.issues)
+
+        # With revision_hr.md present but HR score < 7.0 -> REVIEW (not PASS)
+        (dry_folder / "revision_hr.md").write_text("# Revisión HR", encoding="utf-8")
+        (dry_folder / "hr_review.json").write_text(
+            json.dumps({"scores": {"requirements_coverage": 6, "truthfulness": 6, "human_tone": 6, "clarity": 6, "ats_keywords": 6}}),
+            encoding="utf-8",
+        )
+        verdict_low_hr = verify_folder(dry_folder, master)
+        assert verdict_low_hr is not None and verdict_low_hr.status in (REVIEW, FAIL)
+    finally:
+        vmod.page_count, vmod.pdf_text = orig_page_count, orig_pdf_text
+
+
+def test_fix_2_fetch_full_posting_text_and_mark_incomplete_under_800_chars(tmp_path: Path) -> None:
+    """2. Fetch FULL posting text (Wellfound, LinkedIn, Greenhouse/Lever, GetOnBoard) before writing a CV.
+    If text < 800 chars, mark 'Revisar - JD incompleta' and do not generate a CV."""
+    from datetime import date
+    import httpx
+    from job_assistant.cv.jd import JobDescription, JobDescriptionError, fetch_job_description
+    from job_assistant.cv.master import load_master
+    from tests.test_cv import EXAMPLES, PROFILE, FakeRequirements, FakeReviewer, FakeWriter, content, fake_render, review
+
+    long_body = ("We need a Senior Java Developer with Java 17, Spring Boot microservices, REST APIs, and Oracle PL/SQL. " * 12)
+    assert len(long_body) >= 800
+
+    routes = {
+        "linkedin.com/jobs-guest/jobs/api/jobPosting/4490392316": httpx.Response(
+            200,
+            text=(
+                '<h2 class="top-card-layout__title">Senior Java Backend Developer</h2>'
+                '<a class="topcard__org-name-link">CIBC</a>'
+                '<span class="topcard__flavor--bullet">Toronto, Ontario, Canada (Hybrid)</span>'
+                '<span class="posted-time-ago__text">3 days ago</span>'
+                f'<div class="show-more-less-html__markup"><p>{long_body}</p></div>'
+            ),
+        ),
+        "wellfound.com/jobs/4908830-java-developer": httpx.Response(
+            200,
+            text=(
+                '<div><span class="text-md font-semibold">Hires remotely <!-- -->in</span>'
+                '<div><div><a href="/remote">Canada</a></div></div></div>'
+                '<script type="application/ld+json">'
+                '{"@type":"JobPosting","title":"Java Developer","datePosted":"2026-11-25",'
+                '"hiringOrganization":{"name":"Acme"},'
+                f'"description":"<p>{long_body}</p>"}}'
+                '</script>'
+            ),
+        ),
+        "getonbrd.com/jobs/desarrollador-java-acme": httpx.Response(
+            200,
+            text=(
+                '<script type="application/ld+json">'
+                '{"@type":"JobPosting","title":"Desarrollador Java","datePosted":"2026-11-26",'
+                '"hiringOrganization":{"name":"Acme CL"},'
+                f'"description":"<p>Trabajo 100% remoto. {long_body}</p>"}}'
+                '</script>'
+            ),
+        ),
+        "wellfound.com/jobs/5137129-closed": httpx.Response(410, text="Gone"),
+    }
+    client = httpx.Client(transport=httpx.MockTransport(lambda req: next((resp for k, resp in routes.items() if k in str(req.url)), httpx.Response(404))))
+
+    li_jd = fetch_job_description("https://ca.linkedin.com/jobs/view/sr-java-at-cibc-4490392316", client)
+    assert len(li_jd.text) >= 800 and li_jd.company == "CIBC" and li_jd.workplace_type == "hybrid"
+
+    wf_jd = fetch_job_description("https://wellfound.com/jobs/4908830-java-developer", client)
+    assert len(wf_jd.text) >= 800 and wf_jd.allowed_region == "Canada" and wf_jd.posted_at == "2026-11-25"
+
+    gob_jd = fetch_job_description("https://www.getonbrd.com/jobs/desarrollador-java-acme", client)
+    assert len(gob_jd.text) >= 800 and gob_jd.workplace_type == "remote"
+
+    with pytest.raises(JobDescriptionError, match="410"):
+        fetch_job_description("https://wellfound.com/jobs/5137129-closed", client)
+
+    # Under 800 chars -> mark "Revisar - JD incompleta" and do NOT generate a CV
+    (tmp_path / "cv_master.toml").write_bytes((EXAMPLES / "cv_master.example.toml").read_bytes())
+    master = load_master(tmp_path, allow_example=True)
+    xlsx = create_tracker_template(tmp_path / "tracker.xlsx")
+    postular.ensure_sheet(xlsx)
+    postular.table(xlsx).append({
+        "link": "https://wellfound.com/jobs/123-short",
+        "company": "Capgemini",
+        "role": "Java Developer",
+        "description": "Java Developer at Capgemini. Remote role on Wellfound.",
+        "source": "wellfound",
+    })
+    [short_row] = postular.pending_rows(xlsx)
+    out = postular.process_row(
+        short_row, path=xlsx, master=master, profile=PROFILE,
+        requirements=FakeRequirements(),  # type: ignore[arg-type]
+        writer=FakeWriter([content()]),  # type: ignore[arg-type]
+        reviewer=FakeReviewer([review(9)]),  # type: ignore[arg-type]
+        output_dir=tmp_path / "out_short",
+        fetch=lambda u: JobDescription(text="Short 150-char job description stub from search card. " * 2, title="Java Developer"),
+        renderer=fake_render, today=date(2026, 11, 30), min_jd_chars=800,
+    )
+    assert out.status == "Revisar - JD incompleta"
+    assert out.cv_path is None
+    assert postular.table(xlsx).rows()[0]["status"] == "Revisar - JD incompleta"
+
+
+def test_fix_3_and_4_location_workplace_and_closed_or_stale_filters() -> None:
+    """3 & 4. Wellfound 'Hires remotely in' / 'Remote only in', LinkedIn/GetOnBoard workplace type,
+    drop US state, single non-Canadian country (except 100% remote Chile), hybrid/onsite outside Canada,
+    and closed postings."""
+    from job_assistant.cv.jd import extract_wellfound_allowed_region, is_closed_posting, parse_workplace_type
+
+    html_ny = '<div><span class="text-md font-semibold">Hires remotely <!-- -->in</span><div><div><a href="/remote">New York City</a></div></div></div>'
+    assert extract_wellfound_allowed_region(html_ny) == "New York City"
+    assert extract_wellfound_allowed_region("Remote only in: California, Texas") == "California, Texas"
+
+    assert parse_workplace_type("Modalidad híbrida, 2 días en oficina en Santiago", "Santiago, Chile") == "hybrid"
+    assert parse_workplace_type("Trabajo 100% remoto desde Chile", "Chile") == "remote"
+    assert parse_workplace_type("We expect the candidate to work on site in the specified location", "Austin, TX") == "onsite"
+
+    # Drop Wellfound limited to US state/city
+    assert not eligible_remote(Posting("wellfound", "Capgemini", "Java Developer", "United States (Remote)", "https://wellfound.com/jobs/1", "Hires remotely in New York City. Location: New York/Chicago, IL/Atlanta, GA")).eligible
+    # Drop Wellfound limited to single non-Canadian country (Georgia, Mexico)
+    assert not eligible_remote(Posting("wellfound", "EPAM", "Senior Java Developer", "Remote", "https://wellfound.com/jobs/2", "Hires remotely in Georgia. Work from anywhere in Georgia (Tbilisi, Kutaisi, Batumi).")).eligible
+    assert not eligible_remote(Posting("wellfound", "JAPP", "Java Developer", "Remote", "https://wellfound.com/jobs/3", "Hires remotely in Mexico.")).eligible
+    # Drop single-country LinkedIn outside Canada/Chile (Peru, Colombia, Mexico without LATAM)
+    assert not eligible_remote(Posting("linkedin", "NTT DATA", "Desarrollador Backend Java", "Lima, Peru (Remote)", "https://pe.linkedin.com/jobs/view/1", "Desarrollador Backend Java en Lima, Perú.")).eligible
+    assert not eligible_remote(Posting("linkedin", "Inetum", "Desarrollador Java Senior", "Bogota, D.C., Colombia (Remote)", "https://co.linkedin.com/jobs/view/2", "Desarrollador Java Senior en Bogotá, Colombia.")).eligible
+    assert not eligible_remote(Posting("linkedin", "McDonald's", "Software Engineer III - Java", "Mexico City, Mexico (Remote)", "https://mx.linkedin.com/jobs/view/3", "Software Engineer III in Mexico City.")).eligible
+    # Keep 100% remote Chile
+    chile_ok = eligible_remote(Posting("getonboard", "BC Tecnología", "Desarrollador Java", "Chile (Remote)", "https://www.getonbrd.com/jobs/1", "Trabajo 100% remoto desde Chile."))
+    assert chile_ok.eligible and chile_ok.market == "Chile remote"
+    # Drop hybrid Chile
+    assert not eligible_remote(Posting("linkedin", "Acme CL", "Desarrollador Java", "Santiago, Chile (Hybrid)", "https://cl.linkedin.com/jobs/view/9", "Modalidad híbrida en Santiago.")).eligible
+    # Drop closed postings
+    assert is_closed_posting("No longer accepting applications", 200)
+    assert is_closed_posting("", 410)
+    assert not eligible_remote(Posting("linkedin", "Acme", "Java Dev", "Worldwide", "https://linkedin.com/jobs/view/1", "Worldwide remote. No longer accepting applications.")).eligible
+
+
+def test_fix_5_company_cap_30d_before_cv_generation_reads_tracker_and_batches(tmp_path: Path) -> None:
+    """5. Apply 2-per-company / 30-day cap BEFORE generating CVs, reading tracker.xlsx and Apply Coordinator batch files."""
+    import json
+    from datetime import date
+    from job_assistant.cv.master import load_master
+    from tests.test_cv import EXAMPLES, JD, PROFILE, FakeRequirements, FakeReviewer, FakeWriter, content, fake_render, review
+
+    today = date(2026, 11, 30)
+    (tmp_path / "cv_master.toml").write_bytes((EXAMPLES / "cv_master.example.toml").read_bytes())
+    master = load_master(tmp_path, allow_example=True)
+    xlsx = create_tracker_template(tmp_path / "tracker.xlsx")
+    postular.ensure_sheet(xlsx)
+
+    # 1 application in tracker.xlsx (10 days ago)
+    postular.table(xlsx).append({
+        "link": "https://capco.com/job/1",
+        "company": "Capco",
+        "role": "Java Developer 1",
+        "status": "Aplicado",
+        "processed": date(2026, 11, 20),
+    })
+    # 1 application in Apply Coordinator batch file (5 days ago)
+    batch_file = tmp_path / "apply_batch_2026_11_25.json"
+    batch_file.write_text(
+        json.dumps([{"company": "Capco", "title": "Java Developer 2", "url": "https://capco.com/job/2", "date": "2026-11-25", "status": "Applied"}]),
+        encoding="utf-8",
+    )
+
+    counts = postular.collect_company_counts_30d(xlsx, today, batch_paths=[batch_file])
+    assert counts["capco"] == 2
+
+    # A 3rd Capco posting must be stopped BEFORE generating a CV
+    postular.table(xlsx).append({
+        "link": "https://capco.com/job/3",
+        "company": "Capco",
+        "role": "Senior Java Developer 3",
+        "status": "Nuevo",
+    })
+    [pending] = postular.pending_rows(xlsx)
+    out = postular.process_row(
+        pending, path=xlsx, master=master, profile=PROFILE,
+        requirements=FakeRequirements(),  # type: ignore[arg-type]
+        writer=FakeWriter([content()]),  # type: ignore[arg-type]
+        reviewer=FakeReviewer([review(9)]),  # type: ignore[arg-type]
+        output_dir=tmp_path / "out_cap",
+        fetch=lambda u: postular.JobDescription(text=JD * 3, title="Senior Java Developer 3"),
+        renderer=fake_render, today=today, min_jd_chars=800,
+        company_cap_30d=2, batch_paths=[batch_file],
+    )
+    assert out.status == postular.STATUS_REVIEW
+    assert out.cv_path is None
+    assert "Tope de 2" in out.detail
+
+
+def test_fix_6_near_duplicate_compares_body_and_blocks_and_regenerates(tmp_path: Path) -> None:
+    """6. Near-duplicate check (>= 88%) compares the body (ignoring headline) against master and same-day CVs; blocks and regenerates."""
+    from job_assistant.cv.checks import near_duplicate_check, tailored_body
+    from job_assistant.cv.content import Bullet, JobBullets, ResumeContent
+    from job_assistant.cv.master import load_master
+    from job_assistant.cv.pipeline import generate_resume
+    from tests.test_cv import EXAMPLES, JD, FakeReviewer, FakeWriter, content, fake_render, review
+
+    (tmp_path / "cv_master.toml").write_bytes((EXAMPLES / "cv_master.example.toml").read_bytes())
+    master = load_master(tmp_path, allow_example=True)
+
+    cv1 = content(title="Senior Java Developer")
+    # cv2 has a completely different headline, but the exact same body
+    cv2_same_body = content(title="Application Support Analyst (Bilingual)")
+    assert near_duplicate_check(cv2_same_body, sibling_texts=[("Acme_Java", tailored_body(cv1))]) != []
+    assert near_duplicate_check(cv2_same_body, master_text=cv1) != []
+
+    # Distinct body (< 88% similarity) passes
+    cv3_distinct = ResumeContent(
+        title="Java Backend Developer",
+        summary="Java developer focused on high-throughput payment settlement and PostgreSQL reconciliation pipelines.",
+        competencies=["Payment reconciliation", "Event streaming", "PostgreSQL optimization", "Batch migration"],
+        experience=[
+            JobBullets(job_id="bank", bullets=[
+                Bullet(lead="Built high-volume payment microservices", rest="in Spring Boot processing 2 million daily transactions across RESTful APIs."),
+                Bullet(lead="Implemented account transfer reconciliation", rest="by integrating Apache Kafka topics and cutting settlement latency by 40%."),
+            ]),
+            JobBullets(job_id="insurer", bullets=[
+                Bullet(lead="Migrated nightly Oracle PL/SQL batch routines", rest="into modular Java services serving 300 insurance agents and reducing runtime by 25%."),
+            ]),
+        ],
+        tools=["Java", "Spring Boot", "Apache Kafka", "PostgreSQL", "Docker"],
+        methodologies=["Agile", "Code Review"],
+    )
+    assert near_duplicate_check(cv3_distinct, sibling_texts=[("Acme_Java", tailored_body(cv1))]) == []
+
+    # Pipeline blocks round 1 near-duplicate and regenerates round 2 with distinct body
+    writer = FakeWriter([cv2_same_body, cv3_distinct])
+    reviewer = FakeReviewer([review(9), review(9)])
+    res = generate_resume(
+        JD * 3, master, "en", writer, reviewer, tmp_path / "cv.pdf",  # type: ignore[arg-type]
+        max_rounds=2, renderer=fake_render, sibling_texts=[("Acme_Java", tailored_body(cv1))],
+    )
+    assert len(writer.calls) == 2
+    assert res.passed is True
+    assert res.content.summary == cv3_distinct.summary
+
+
+def test_fix_7_phone_from_contact_in_en_fr_headers_not_in_spanish(tmp_path: Path) -> None:
+    """7. Read phone from [contact] in cv_master.toml and print it in English/French headers (not in Spanish CVs)."""
+    from job_assistant.cv.master import CVMaster, load_master
+    from job_assistant.cv.render import build_html
+    from tests.test_chile import SPANISH_OVERLAY, english_content, spanish_content
+    from tests.test_cv import EXAMPLES
+
+    (tmp_path / "cv_master.toml").write_bytes((EXAMPLES / "cv_master.example.toml").read_bytes())
+    # Spanish overlay without phone in [contact_es]
+    es_without_phone = SPANISH_OVERLAY.replace('phone = "(647) 830-6418"\n', "")
+    (tmp_path / "cv_master_es.toml").write_text(es_without_phone, encoding="utf-8")
+
+    m = load_master(tmp_path, allow_example=True)
+    m_with_phone = CVMaster(contact={**m.contact, "phone": "(647) 830-6418"}, raw=m.raw)
+
+    en_head = build_html(m_with_phone, english_content(), "en").split("PROFESSIONAL SUMMARY")[0]
+    fr_head = build_html(m_with_phone, english_content(), "fr").split("SOMMAIRE PROFESSIONNEL")[0]
+    es_head = build_html(m_with_phone, spanish_content(), "es").split("RESUMEN PROFESIONAL")[0]
+
+    assert "(647) 830-6418" in en_head
+    assert "(647) 830-6418" in fr_head
+    assert "(647) 830-6418" not in es_head
+
+
+def test_fix_8_english_summary_never_attaches_13_years_to_spring_boot() -> None:
+    """8. English summary must not attach '13+ years' to Spring Boot: e.g. '13+ years in software engineering ... 5 years with Spring Boot microservices'."""
+    from job_assistant.cv.checks import spring_boot_tenure_overstatement
+    from job_assistant.cv.content import fix_spring_boot_tenure
+    from tests.test_cv import content
+
+    bad = content(
+        summary="Senior Java Backend Developer with 13+ years in insurance and financial technology, building Java 8/17 and Spring Boot microservices with RESTful APIs."
+    )
+    assert spring_boot_tenure_overstatement(bad) != []
+
+    fixed_summary = fix_spring_boot_tenure(bad.summary)
+    assert "5 years with Spring Boot" in fixed_summary
+    good = content(summary=fixed_summary)
+    assert spring_boot_tenure_overstatement(good) == []
+
+
+def test_fix_9_latam_and_chile_cvs_in_spanish_unless_posting_is_in_english() -> None:
+    """9. LATAM/Chile CVs in Spanish unless the posting is in English."""
+    es_latam = "Desarrollador Backend Java Microservicios. Buscamos ingeniero con experiencia en sistemas y soporte."
+    en_latam = "We are looking for a Senior Java Developer to join our team with strong experience in Spring Boot microservices and SQL requirements."
+
+    assert postular.choose_language("auto", es_latam, market="LATAM") == "es"
+    assert postular.choose_language("", "Desarrollador Java Senior en Bogotá", market="LATAM") == "es"
+    assert postular.choose_language("auto", en_latam, market="LATAM") == "en"
+    assert postular.choose_language("auto", en_latam, country="Chile") == "en"
+    assert postular.choose_language("auto", es_latam, country="Chile") == "es"
+
+

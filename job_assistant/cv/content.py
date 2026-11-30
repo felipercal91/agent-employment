@@ -230,10 +230,45 @@ def deduplicate_repeated_clauses(content: ResumeContent) -> ResumeContent:
     return content.model_copy(update={"experience": new_experience})
 
 
+def fix_spring_boot_tenure(summary: str) -> str:
+    """Ensure English/Spanish/French summaries never attach '13+ years' directly to Spring Boot without stating '5 years'."""
+    if not re.search(r"\b13\+?\s*(?:years|yrs|años|ans)\b", summary, re.I) or not re.search(r"\bSpring\s+Boot\b", summary, re.I):
+        return summary
+    if re.search(r"\b5\+?\s*(?:years|yrs|años|ans)\b[^.]{0,50}\bSpring\s+Boot\b", summary, re.I) or re.search(
+        r"\bSpring\s+Boot\b[^.]{0,30}\b5\+?\s*(?:years|yrs|años|ans)\b", summary, re.I
+    ):
+        return summary
+    out = re.sub(
+        r"\bbuilding\s+Java\s+8/17\s+and\s+Spring\s+Boot\s+microservices\b",
+        "building Java 8/17 systems and 5 years with Spring Boot microservices",
+        summary,
+        flags=re.I,
+    )
+    if out != summary:
+        return out
+    out = re.sub(
+        r"\b(13\+?\s*(?:years|yrs)\b[^.]{0,120}?)\b(?:and|with|in|building|developing)\s+Spring\s+Boot\b",
+        r"\1and 5 years with Spring Boot",
+        summary,
+        count=1,
+        flags=re.I,
+    )
+    if out != summary:
+        return out
+    out = re.sub(
+        r"\b(13\+?\s*años\b[^.]{0,120}?)\b(?:y|con|en)\s+Spring\s+Boot\b",
+        r"\1y 5 años con Spring Boot",
+        summary,
+        count=1,
+        flags=re.I,
+    )
+    return out
+
+
 def without_dash_punctuation(content: ResumeContent) -> ResumeContent:
     cleaned = content.model_copy(update={
         "title": strip_dashes(content.title),
-        "summary": strip_dashes(content.summary),
+        "summary": fix_spring_boot_tenure(strip_dashes(content.summary)),
         "competencies": [strip_dashes(c) for c in content.competencies],
         "experience": [
             job.model_copy(update={"bullets": [

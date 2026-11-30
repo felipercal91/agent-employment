@@ -70,12 +70,13 @@ class CVMaster:
         return [str(t) for t in [*meta.get("banned_terms", []), *extra]]
 
     def contact_for(self, lang: Language) -> dict[str, str]:
-        """The header's contact data. Canada (en/fr) prints it as is. Chile (es) replaces the location with
-        `[contact_es]` (no mailing address) and drops the Canadian work authorization."""
+        """The header's contact data. Canada (en/fr) prints it as is (including phone from [contact]).
+        Spanish (es) omits location and [contact] phone, applies `[contact_es]`, and drops Canadian work authorization."""
         if lang != "es":
             return self.contact
         c = {k: v for k, v in self.contact.items() if not k.startswith("work_authorization")}
         c.pop("location", None)
+        c.pop("phone", None)
         c.update({k: str(v) for k, v in self.raw.get("contact_es", {}).items()})
         return c
 
