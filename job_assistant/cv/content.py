@@ -247,8 +247,8 @@ def fix_spring_boot_tenure(summary: str) -> str:
     if out != summary:
         return out
     out = re.sub(
-        r"\b(13\+?\s*(?:years|yrs)\b[^.]{0,120}?)\b(?:and|with|in|building|developing)\s+Spring\s+Boot\b",
-        r"\1and 5 years with Spring Boot",
+        r"\b(13\+?\s*(?:years|yrs)\b[^.]{0,140}?)(?:,\s*|\s+(?:and|with|in|building|developing)\s+)Spring\s+Boot\b",
+        r"\1, and 5 years with Spring Boot",
         summary,
         count=1,
         flags=re.I,

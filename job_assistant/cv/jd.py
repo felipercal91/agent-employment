@@ -288,12 +288,19 @@ def _page_text(page: str) -> str:
 
 
 def _linkedin(url: str, client: httpx.Client) -> JobDescription | None:
+    import time
+
     host = urlsplit(url).netloc.lower()
     if "linkedin.com" not in host:
         return None
     m_id = re.search(r"(?:view/[^/?#]*?-|view/|jobPosting/|currentJobId=)(\d{5,})", url)
     target_url = f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{m_id.group(1)}" if m_id else url
     r = client.get(target_url)
+    for wait_s in (1.8, 3.5):
+        if r.status_code != 429:
+            break
+        time.sleep(wait_s)
+        r = client.get(target_url)
     if r.status_code in (404, 410):
         raise JobDescriptionError(f"The page answered HTTP {r.status_code} (LinkedIn posting closed).")
     r.raise_for_status()

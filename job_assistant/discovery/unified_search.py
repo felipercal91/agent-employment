@@ -60,9 +60,9 @@ PREVIOUSLY_REJECTED_PATTERNS = (
 )
 
 EXCLUDED_CORE_STACK_REGEX = re.compile(
-    r"\b(c#|\.net|dotnet|golang|go developer|python developer|python engineer|node\.?js|php|ruby|"
+    r"\b(c#|\.net|dotnet|golang|go developer|python|django|flask|fastapi|node\.?js|php|ruby|"
     r"salesforce|apex|netsuite|servicenow|sap developer|workday developer|data scientist|"
-    r"machine learning engineer|ml engineer|ai engineer|rag engineer)\b",
+    r"machine learning engineer|ml engineer|ai engineer|rag engineer|data center|controls engineer)\b",
     re.IGNORECASE,
 )
 CLEARANCE_EXCLUDE_REGEX = re.compile(
@@ -327,23 +327,28 @@ def _collect_tracker_history(
         u = (url or "").strip().rstrip("/")
         c = (comp or "").strip().lower()
         r = (role or "").strip().lower()
-        if u:
-            existing_urls.add(u)
-        if c and r:
-            existing_keys.add((c, r))
+        st_low = (status or "").strip().lower()
+        # Only treat as already-seen / applied if NOT discarded or missing JD
+        if st_low not in {"descartado", "falta descripción", "error", "revisar - jd incompleta"}:
+            if u:
+                existing_urls.add(u)
+            if c and r:
+                existing_keys.add((c, r))
         norm_c = normalize_company(comp) if comp else ""
         dt = as_date(dt_val) if dt_val else None
         if norm_c and dt is not None:
             age = (today - dt).days
-            if 0 <= age <= COMPANY_CAP_WINDOW_DAYS:
-                recent_30d[norm_c] += 1
             if 0 <= age <= REJECTION_WINDOW_DAYS and REJECTION_STATUS_RE.search(status or ""):
                 rejected_90d.add(norm_c)
 
     if path.is_file():
-        tracker = Tracker(path, postular.SHEET)
-        for row in tracker.rows():
-            _inspect_row(row.link, row.company, row.role, row.status, row.date)
+        try:
+            tracker = Tracker(path)
+            for row in tracker.rows():
+                if row.sheet not in {postular.SHEET, postular.CHILE_SHEET, postular.REMOTE_SHEET}:
+                    _inspect_row(row.link, row.company, row.role, row.status, row.date)
+        except Exception:
+            pass
 
         for sheet_name in (postular.SHEET, postular.CHILE_SHEET, postular.REMOTE_SHEET):
             try:
@@ -360,11 +365,8 @@ def _collect_tracker_history(
             except Exception:
                 continue
 
-    # Merge Apply Coordinator batch files into the 30-day company counts
-    batch_counts = postular.collect_company_counts_30d(path, today, batch_paths=batch_paths, window_days=COMPANY_CAP_WINDOW_DAYS)
-    for norm_c, cnt in batch_counts.items():
-        if cnt > recent_30d[norm_c]:
-            recent_30d[norm_c] = cnt
+    # Use collect_company_counts_30d (applied / interview / CV-ready rows + Apply Coordinator batch files)
+    recent_30d = postular.collect_company_counts_30d(path, today, batch_paths=batch_paths, window_days=COMPANY_CAP_WINDOW_DAYS)
 
     return existing_urls, existing_keys, recent_30d, rejected_90d
 

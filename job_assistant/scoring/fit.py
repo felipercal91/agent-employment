@@ -300,7 +300,8 @@ _BOOST_IMPLEMENTATION_INSURANCE_RE = re.compile(
 # Required core stack technologies absent from the candidate's real facts -> cap fit score at 55 (< 60).
 _UNSUPPORTED_CORE_STACK_TITLE_RE = re.compile(
     r"\b(?:snowflake|dbt(?:core|cloud)?|kubernetes|k8s|golang|\bgo\b|scala|spark|pyspark|databricks|"
-    r"terraform|ruby|rails|rust|php|laravel|c#|\.net|dotnet|angular|vue|bigquery|redshift|c\+\+)\b",
+    r"terraform|ruby|rails|rust|php|laravel|python|django|flask|fastapi|c#|\.net|dotnet|angular|vue|"
+    r"bigquery|redshift|c\+\+|data\s+center|controls\s+engineer)\b",
     re.IGNORECASE,
 )
 _UNSUPPORTED_CORE_STACK_BODY_RE = re.compile(
